@@ -1,0 +1,19 @@
+{
+  "name": "autoservice",
+  "private": true,
+  "scripts": {
+    "dev": "powershell -ExecutionPolicy Bypass -File ./scripts/dev.ps1",
+    "dev:stripe": "powershell -ExecutionPolicy Bypass -File ./scripts/dev.ps1 -WithStripe",
+    "dev:unix": "bash ./scripts/dev.sh",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:worker": "cd backend && npm run worker",
+    "setup": "powershell -ExecutionPolicy Bypass -File ./scripts/dev.ps1 -Setup",
+    "e2e": "cd frontend && npm run e2e",
+    "test": "cd backend && npm test",
+    "typecheck": "cd backend && npm run typecheck && cd ../frontend && npm run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
