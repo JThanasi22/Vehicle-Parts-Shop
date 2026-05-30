@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { User } from '@/types/api';
+import type { Role, User } from '@/types/api';
 import { api } from '@/lib/api';
 
 interface AuthState {
@@ -47,4 +47,19 @@ export function useIsAuthenticated(): boolean {
 
 export function useIsAdmin(): boolean {
   return useAuthStore((s) => s.user?.role === 'ADMIN');
+}
+
+export function useIsOperator(): boolean {
+  return useAuthStore((s) => s.user?.role === 'OPERATOR');
+}
+
+export function useIsStaff(): boolean {
+  const role = useAuthStore((s) => s.user?.role);
+  return role === 'ADMIN' || role === 'OPERATOR' || role === 'SERVICE';
+}
+
+export function useStaffRole(): Role | null {
+  const role = useAuthStore((s) => s.user?.role);
+  if (role === 'ADMIN' || role === 'OPERATOR' || role === 'SERVICE') return role;
+  return null;
 }

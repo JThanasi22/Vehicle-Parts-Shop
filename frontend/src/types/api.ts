@@ -1,4 +1,4 @@
-export type Role = 'CUSTOMER' | 'OPERATOR' | 'ADMIN';
+export type Role = 'CUSTOMER' | 'OPERATOR' | 'ADMIN' | 'SERVICE';
 
 export interface User {
   id: number;
@@ -129,6 +129,12 @@ export interface Order {
   invoice?: { number: string; pdfUrl: string };
 }
 
+export interface AdminOrder extends Pick<Order, 'id' | 'reference' | 'status' | 'total' | 'createdAt'> {
+  userId?: number;
+  customerEmail?: string | null;
+  customerName?: string | null;
+}
+
 export interface ServiceCenter {
   id: number;
   name: string;
@@ -144,14 +150,27 @@ export interface ServiceType {
   defaultDurationMin: number;
 }
 
+export interface VehiclePartInspection {
+  partId: string;
+  note: string;
+  condition?: 'OK' | 'ATTENTION' | 'REPLACED';
+}
+
 export interface Appointment {
   id: number;
   scheduledAt: string;
   status: string;
   notes: string | null;
+  completionNote?: string | null;
+  partInspections?: VehiclePartInspection[];
   serviceCenter?: ServiceCenter;
   serviceType?: ServiceType;
   vehicle?: Vehicle;
+}
+
+export interface AdminAppointment extends Appointment {
+  customerEmail?: string;
+  customerName?: string;
 }
 
 export interface AdminStats {
@@ -161,12 +180,54 @@ export interface AdminStats {
   pendingShipments: number;
 }
 
+export interface DashboardRevenuePoint {
+  date: string;
+  revenue: number;
+  orders: number;
+}
+
+export interface DashboardStatusCount {
+  status: string;
+  count: number;
+}
+
+export interface DashboardRecentOrder {
+  id: number;
+  reference: string;
+  status: string;
+  total: number;
+  createdAt: string;
+  customerName: string | null;
+}
+
+export interface DashboardLowStockItem {
+  partId: number;
+  sku: string | null;
+  name: string | null;
+  quantity: number;
+  minQty: number;
+  warehouseId: number;
+  warehouseName: string | null;
+}
+
+export interface AdminDashboard {
+  stats: AdminStats;
+  warehouseName: string | null;
+  scopedToWarehouse: boolean;
+  revenueTrend: DashboardRevenuePoint[];
+  ordersByStatus: DashboardStatusCount[];
+  recentOrders: DashboardRecentOrder[];
+  lowStockItems: DashboardLowStockItem[];
+}
+
 export interface AdminPart {
   id: number;
   sku: string;
   name: string;
   basePrice: number;
   categoryId: number;
+  categoryName: string | null;
+  minQty: number;
   isActive: boolean;
 }
 
@@ -177,6 +238,21 @@ export interface AdminUser {
   firstName: string | null;
   lastName: string | null;
   isActive: boolean;
+  discountTierId?: number | null;
+  discountTierLabel?: string | null;
+  totalSpent?: number;
+  warehouseId?: number | null;
+  warehouseName?: string | null;
+}
+
+export interface Warehouse {
+  id: number;
+  code: string;
+  name: string;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  operatorCount: number;
 }
 
 export interface ShippingZone {

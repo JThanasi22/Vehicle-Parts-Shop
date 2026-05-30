@@ -4,15 +4,17 @@ import { t } from '@/features/i18n';
 
 export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'brand';
 
-const variants: Record<BadgeVariant, string> = {
+export const badgeVariantStyles: Record<BadgeVariant, string> = {
   success:
-    'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300',
+    'border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/15 dark:text-green-300',
   warning:
-    'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-  danger: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
-  info: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-  neutral: 'bg-page text-muted border border-line',
-  brand: 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300',
+    'border border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300',
+  danger:
+    'border border-red-200 bg-red-100 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300',
+  info: 'border border-sky-200 bg-sky-100 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300',
+  neutral: 'border border-line bg-page text-muted',
+  brand:
+    'border border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-300',
 };
 
 interface BadgeProps {
@@ -27,7 +29,7 @@ export function Badge({ variant = 'neutral', icon, className, children }: BadgeP
     <span
       className={clsx(
         'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
-        variants[variant],
+        badgeVariantStyles[variant],
         className,
       )}
     >
@@ -47,7 +49,7 @@ const orderStatusVariant: Record<string, BadgeVariant> = {
   REFUNDED: 'danger',
 };
 
-const appointmentStatusVariant: Record<string, BadgeVariant> = {
+export const appointmentStatusVariant: Record<string, BadgeVariant> = {
   BOOKED: 'info',
   IN_PROGRESS: 'warning',
   DONE: 'success',

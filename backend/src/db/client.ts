@@ -46,6 +46,7 @@ export async function disconnectDb(): Promise<void> {
 export const COLLECTIONS = {
   counters: 'counters',
   users: 'users',
+  settings: 'settings',
   discount_tiers: 'discount_tiers',
   customer_profiles: 'customer_profiles',
   addresses: 'addresses',
@@ -68,4 +69,5 @@ export const COLLECTIONS = {
   reference_counters: 'reference_counters',
   audit_logs: 'audit_logs',
   refresh_tokens: 'refresh_tokens',
+  password_reset_tokens: 'password_reset_tokens',
 } as const;

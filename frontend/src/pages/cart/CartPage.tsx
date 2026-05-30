@@ -5,7 +5,7 @@ import { ArrowRight, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
 import { useCartStore } from '@/features/cart/store';
 import { api } from '@/lib/api';
-import { formatCurrency } from '@/lib/format';
+import { formatAddressChoiceLabel, formatCurrency } from '@/lib/format';
 import type { Address, ShippingQuote } from '@/types/api';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -17,7 +17,6 @@ export function CartPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const items = useCartStore((s) => s.items);
-  const warehouseId = useCartStore((s) => s.warehouseId);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
   const subtotal = useCartStore((s) => s.subtotal());
@@ -53,7 +52,6 @@ export function CartPage() {
       try {
         const res = await api.post<ShippingQuote>('/shipping/quote', {
           addressId,
-          warehouseId,
           items: items.map((i) => ({ partId: i.partId, quantity: i.quantity })),
         });
         setQuote(res.data);
@@ -66,7 +64,7 @@ export function CartPage() {
     };
 
     void fetchQuote();
-  }, [addressId, items, warehouseId, t]);
+  }, [addressId, items, t]);
 
   if (items.length === 0) {
     return (
@@ -140,7 +138,7 @@ export function CartPage() {
                 >
                   {addresses.map((addr) => (
                     <option key={addr.id} value={addr.id}>
-                      {addr.line1}, {addr.city}
+                      {formatAddressChoiceLabel(addr)}
                     </option>
                   ))}
                 </select>

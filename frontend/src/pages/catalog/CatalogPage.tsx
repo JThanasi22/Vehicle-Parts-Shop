@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, PackageSearch, Search } from 'lucide-react';
@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/format';
 import type { Category, Paginated, PartListItem } from '@/types/api';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -19,6 +20,11 @@ export function CatalogPage() {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [make, setMake] = useState('');
+  const [model, setModel] = useState('');
+  const [year, setYear] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [page, setPage] = useState(1);
 
   const { data: categories } = useQuery({
@@ -30,19 +36,36 @@ export function CatalogPage() {
   });
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['parts', search, categoryId, page],
+    queryKey: ['parts', search, categoryId, make, model, year, minPrice, maxPrice, page],
     queryFn: async () => {
       const params: Record<string, string | number> = { page, pageSize: 20 };
       if (search) params.q = search;
       if (categoryId) params.categoryId = Number(categoryId);
+      if (make) params.make = make;
+      if (model) params.model = model;
+      if (year) params.year = Number(year);
+      if (minPrice) params.minPrice = Number(minPrice);
+      if (maxPrice) params.maxPrice = Number(maxPrice);
       const res = await api.get<Paginated<PartListItem>>('/parts', { params });
       return res.data;
     },
   });
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     setSearch(q);
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setQ('');
+    setSearch('');
+    setCategoryId('');
+    setMake('');
+    setModel('');
+    setYear('');
+    setMinPrice('');
+    setMaxPrice('');
     setPage(1);
   };
 
@@ -51,29 +74,88 @@ export function CatalogPage() {
       <PageHeader title={t('catalog.title')} icon={<PackageSearch className="h-6 w-6" />} />
 
       <Card className="mb-6">
-        <form onSubmit={handleSearch} className="flex flex-wrap gap-4">
-          <div className="min-w-[200px] flex-1">
-            <Input
-              placeholder={t('catalog.searchPlaceholder')}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              icon={<Search className="h-4 w-4" />}
-            />
+        <form onSubmit={handleSearch} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="sm:col-span-2 lg:col-span-4">
+              <Input
+                label={t('common.search')}
+                placeholder={t('catalog.searchPlaceholder')}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                icon={<Search className="h-4 w-4" />}
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <Select
+                label={t('catalog.category')}
+                value={categoryId}
+                onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}
+              >
+                <option value="">{t('catalog.allCategories')}</option>
+                {categories?.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </Select>
+            </div>
+            <div className="lg:col-span-2">
+              <Input
+                label={t('catalog.filterMake')}
+                placeholder={t('catalog.filterMakePlaceholder')}
+                value={make}
+                onChange={(e) => { setMake(e.target.value); setPage(1); }}
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <Input
+                label={t('catalog.filterModel')}
+                placeholder={t('catalog.filterModelPlaceholder')}
+                value={model}
+                onChange={(e) => { setModel(e.target.value); setPage(1); }}
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <Input
+                label={t('catalog.filterYear')}
+                type="number"
+                placeholder="2020"
+                value={year}
+                onChange={(e) => { setYear(e.target.value); setPage(1); }}
+              />
+            </div>
           </div>
-          <select
-            value={categoryId}
-            onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}
-            className="rounded-lg border border-line bg-card px-3 py-2 text-sm text-fg focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-          >
-            <option value="">{t('catalog.category')}</option>
-            {categories?.map((cat) => (
-              <option key={cat.id} value={cat.id}>{cat.name}</option>
-            ))}
-          </select>
-          <Button type="submit">
-            <Search className="h-4 w-4" />
-            {t('common.search')}
-          </Button>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-2">
+              <Input
+                label={t('catalog.filterMinPrice')}
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0"
+                value={minPrice}
+                onChange={(e) => { setMinPrice(e.target.value); setPage(1); }}
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <Input
+                label={t('catalog.filterMaxPrice')}
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="999"
+                value={maxPrice}
+                onChange={(e) => { setMaxPrice(e.target.value); setPage(1); }}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-8 lg:justify-end">
+              <Button type="submit" className="w-full sm:w-auto">
+                <Search className="h-4 w-4" />
+                {t('common.search')}
+              </Button>
+              <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={resetFilters}>
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </div>
         </form>
       </Card>
 

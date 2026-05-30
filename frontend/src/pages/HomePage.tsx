@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { ArrowRight, LayoutDashboard, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
+import { useIsAdmin } from '@/features/auth/store';
 import { Button } from '@/components/ui/Button';
 
 export function HomePage() {
   const { t } = useI18n();
+  const isAdmin = useIsAdmin();
 
   const features = [
     { icon: ShieldCheck, text: t('home.feature1') },
@@ -29,12 +31,22 @@ export function HomePage() {
           </span>
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{t('welcome')}</h1>
           <p className="mx-auto mt-4 max-w-2xl text-lg text-brand-100">{t('welcomeSubtitle')}</p>
-          <Link to="/catalog" className="mt-8 inline-block">
-            <Button variant="secondary" size="lg" className="border-0 text-brand-700 hover:bg-brand-50">
-              {t('home.heroCta')}
-              <ArrowRight className="h-5 w-5" />
-            </Button>
-          </Link>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link to="/catalog">
+              <Button variant="secondary" size="lg" className="border-0 text-brand-700 hover:bg-brand-50">
+                {t('home.heroCta')}
+                <ArrowRight className="h-5 w-5" />
+              </Button>
+            </Link>
+            {isAdmin && (
+              <Link to="/admin">
+                <Button variant="secondary" size="lg" className="border-0 bg-white/20 text-white ring-1 ring-white/30 hover:bg-white/30">
+                  <LayoutDashboard className="h-5 w-5" />
+                  {t('admin.adminPanelCta')}
+                </Button>
+              </Link>
+            )}
+          </div>
         </div>
       </section>
 

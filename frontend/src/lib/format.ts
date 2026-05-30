@@ -1,5 +1,6 @@
 import { format as dateFnsFormat } from 'date-fns';
 import { sq } from '@/features/i18n/sq';
+import type { Address } from '@/types/api';
 
 const currencyFormatter = new Intl.NumberFormat('sq-AL', {
   style: 'currency',
@@ -32,4 +33,13 @@ export function formatAppointmentStatus(status: string): string {
 
 export function fullName(firstName: string | null, lastName: string | null): string {
   return [firstName, lastName].filter(Boolean).join(' ') || '—';
+}
+
+/** Short label for address dropdowns (cart checkout) — tag only, not street address. */
+export function formatAddressChoiceLabel(addr: Pick<Address, 'label' | 'isDefault'>): string {
+  const tag = addr.label?.trim();
+  if (tag) {
+    return addr.isDefault ? `${tag} (${sq.account.defaultAddress})` : tag;
+  }
+  return addr.isDefault ? sq.account.defaultAddress : sq.account.unnamedAddress;
 }

@@ -33,8 +33,10 @@ export function LoginPage() {
     try {
       const res = await api.post<AuthResponse>('/auth/login', data);
       setAuth(res.data.user, res.data.accessToken, res.data.refreshToken);
-      if (res.data.user.role === 'ADMIN') {
+      if (res.data.user.role === 'ADMIN' || res.data.user.role === 'OPERATOR') {
         navigate('/admin');
+      } else if (res.data.user.role === 'SERVICE') {
+        navigate('/admin/appointments');
       } else {
         navigate('/catalog');
       }

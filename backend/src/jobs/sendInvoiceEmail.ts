@@ -1,19 +1,14 @@
 import { Queue } from 'bullmq';
-import { Redis } from 'ioredis';
-import { env } from '../config/env.js';
+import { createRedisClient } from '../lib/redis.js';
 import { generateAndStoreInvoice } from '../modules/invoices/service.js';
 
 export const QUEUE_NAME = 'autoservice-jobs';
-
-function createConnection(): Redis {
-  return new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
-}
 
 let invoiceQueue: Queue | null = null;
 
 function getInvoiceQueue(): Queue {
   if (!invoiceQueue) {
-    invoiceQueue = new Queue(QUEUE_NAME, { connection: createConnection() });
+    invoiceQueue = new Queue(QUEUE_NAME, { connection: createRedisClient() });
   }
   return invoiceQueue;
 }
@@ -24,6 +19,19 @@ export async function enqueueSendInvoiceEmail(orderId: number): Promise<void> {
     { orderId },
     { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
   );
+}
+
+export async function ensureRecomputeTiersSchedule(): Promise<void> {
+  const queue = getInvoiceQueue();
+  const repeatable = await queue.getRepeatableJobs();
+  const exists = repeatable.some((j) => j.name === 'recomputeTiers');
+  if (!exists) {
+    await queue.add(
+      'recomputeTiers',
+      {},
+      { repeat: { pattern: '0 2 * * *' }, jobId: 'nightly-recompute-tiers' },
+    );
+  }
 }
 
 export async function processSendInvoiceEmail(orderId: number): Promise<void> {

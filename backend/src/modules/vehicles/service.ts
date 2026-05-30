@@ -3,14 +3,16 @@ import { nextId } from '../../lib/reference.js';
 import { AppError } from '../../types/index.js';
 
 function serializeVehicle(doc: Record<string, unknown>) {
+  const plate = (doc.plate as string | null) ?? null;
   return {
     id: doc.id,
     userId: doc.user_id,
     make: doc.make,
     model: doc.model,
     year: doc.year,
-    vin: doc.vin,
-    plate: doc.plate,
+    vin: (doc.vin as string | null) ?? null,
+    plate,
+    licensePlate: plate,
   };
 }
 

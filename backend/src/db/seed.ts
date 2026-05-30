@@ -42,6 +42,7 @@ function generateParts() {
         weight_kg: 0.5 + (id % 10) * 0.3,
         specs: { material: 'steel', warranty: '12 months' },
         is_active: true,
+        min_qty: 5,
         created_at: new Date(),
       });
     }
@@ -59,6 +60,15 @@ async function seed(): Promise<void> {
     { id: 3, code: 'GOLD', label: 'Gold', percent: 9, min_yearly_spend_cents: decimalToCents(5000) },
     { id: 4, code: 'PLATINUM', label: 'Platinum', percent: 12, min_yearly_spend_cents: decimalToCents(15000) },
   ]);
+
+  await db.collection(COLLECTIONS.settings).deleteMany({ key: 'discount_config' });
+  await db.collection(COLLECTIONS.settings).insertOne({
+    key: 'discount_config',
+    threshold_cents: decimalToCents(500),
+    step_cents: decimalToCents(500),
+    max_percent: 5,
+    max_total_percent: 20,
+  });
 
   await db.collection(COLLECTIONS.shipping_zones).deleteMany({});
   await db.collection(COLLECTIONS.shipping_zones).insertMany([
@@ -104,11 +114,30 @@ async function seed(): Promise<void> {
         warehouse_id: warehouseId,
         part_id: part.id,
         quantity: 5 + (part.id * warehouseId) % 46,
-        min_qty: 5,
+        min_qty: part.min_qty ?? 5,
       });
     }
   }
   await db.collection(COLLECTIONS.inventory).insertMany(inventory);
+
+  await db.collection(COLLECTIONS.part_compatibility).deleteMany({});
+  const compatibility = parts
+    .filter((p) => p.sku.startsWith('BRK') || p.sku.startsWith('FLT') || p.id <= 15)
+    .map((p) => ({
+      part_id: p.id,
+      make: 'Volkswagen',
+      model: 'Golf',
+      year_from: 2015,
+      year_to: 2022,
+    }));
+  compatibility.push({
+    part_id: parts.find((p) => p.sku === 'BRK-0123')!.id,
+    make: 'Audi',
+    model: 'A4',
+    year_from: 2016,
+    year_to: 2020,
+  });
+  await db.collection(COLLECTIONS.part_compatibility).insertMany(compatibility);
 
   await db.collection(COLLECTIONS.service_centers).deleteMany({});
   await db.collection(COLLECTIONS.service_centers).insertMany([
@@ -137,9 +166,9 @@ async function seed(): Promise<void> {
   const now = new Date();
 
   await db.collection(COLLECTIONS.users).insertMany([
-    { id: 1, email: 'admin@autoservice.al', password_hash: adminHash, role: 'ADMIN', first_name: 'Admin', last_name: 'User', phone: null, is_active: true, created_at: now, updated_at: now },
-    { id: 2, email: 'operator@autoservice.al', password_hash: operatorHash, role: 'OPERATOR', first_name: 'Operator', last_name: 'User', phone: null, is_active: true, created_at: now, updated_at: now },
-    { id: 3, email: 'klient@example.com', password_hash: clientHash, role: 'CUSTOMER', first_name: 'Klient', last_name: 'Demo', phone: '+355691234567', is_active: true, created_at: now, updated_at: now },
+    { id: 1, email: 'admin@autoservice.al', password_hash: adminHash, role: 'ADMIN', first_name: 'Admin', last_name: 'User', phone: null, is_active: true, warehouse_id: null, created_at: now, updated_at: now },
+    { id: 2, email: 'operator@autoservice.al', password_hash: operatorHash, role: 'OPERATOR', first_name: 'Operator', last_name: 'User', phone: null, is_active: true, warehouse_id: 1, created_at: now, updated_at: now },
+    { id: 3, email: 'klient@example.com', password_hash: clientHash, role: 'CUSTOMER', first_name: 'Klient', last_name: 'Demo', phone: '+355691234567', is_active: true, warehouse_id: null, created_at: now, updated_at: now },
   ]);
 
   await db.collection(COLLECTIONS.customer_profiles).insertMany([
@@ -163,6 +192,17 @@ async function seed(): Promise<void> {
     created_at: now,
   });
 
+  await db.collection(COLLECTIONS.vehicles).deleteMany({});
+  await db.collection(COLLECTIONS.vehicles).insertOne({
+    id: 1,
+    user_id: 3,
+    make: 'Volkswagen',
+    model: 'Golf',
+    year: 2018,
+    vin: 'WVWZZZ1KZAW123456',
+    plate: 'TR 123 AB',
+  });
+
   const demoKey = 'ak_test_seed_demo_key_0001';
   await db.collection(COLLECTIONS.api_keys).deleteMany({});
   await db.collection(COLLECTIONS.api_keys).insertOne({
@@ -181,11 +221,19 @@ async function seed(): Promise<void> {
     { _id: 'users' as unknown as import('mongodb').ObjectId, seq: 3 },
     { _id: 'parts' as unknown as import('mongodb').ObjectId, seq: parts.length },
     { _id: 'addresses' as unknown as import('mongodb').ObjectId, seq: 1 },
+    { _id: 'vehicles' as unknown as import('mongodb').ObjectId, seq: 1 },
     { _id: 'shipping_zones' as unknown as import('mongodb').ObjectId, seq: 3 },
     { _id: 'warehouses' as unknown as import('mongodb').ObjectId, seq: 2 },
     { _id: 'service_centers' as unknown as import('mongodb').ObjectId, seq: 5 },
     { _id: 'service_types' as unknown as import('mongodb').ObjectId, seq: 5 },
     { _id: 'api_keys' as unknown as import('mongodb').ObjectId, seq: 1 },
+    { _id: 'orders' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'order_items' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'shipments' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'payments' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'invoices' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'appointments' as unknown as import('mongodb').ObjectId, seq: 0 },
+    { _id: 'audit_logs' as unknown as import('mongodb').ObjectId, seq: 0 },
   ] as import('mongodb').OptionalId<import('mongodb').Document>[]);
 
   logger.info('Seed completed');

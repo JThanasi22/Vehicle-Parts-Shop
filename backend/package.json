@@ -15,10 +15,12 @@
     "db:indexes": "tsx src/db/indexes.ts",
     "generate:jwt-keys": "tsx scripts/generate-jwt-keys.ts",
     "worker": "tsx src/jobs/worker.ts",
-    "job:recompute-tiers": "tsx src/jobs/recomputeTiers.ts"
+    "job:recompute-tiers": "tsx src/jobs/recomputeTiers.ts",
+    "job:test-invoice": "tsx scripts/test-invoice.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.687.0",
+    "@aws-sdk/s3-request-presigner": "^3.687.0",
     "bcrypt": "5.1.1",
     "bullmq": "5.21.2",
     "cors": "2.8.5",
@@ -47,6 +49,7 @@
     "@types/jsonwebtoken": "9.0.7",
     "@types/node": "22.9.0",
     "@types/nodemailer": "6.4.16",
+    "@types/pdfkit": "^0.17.6",
     "@types/supertest": "6.0.2",
     "@types/swagger-ui-express": "4.1.7",
     "@typescript-eslint/eslint-plugin": "8.13.0",

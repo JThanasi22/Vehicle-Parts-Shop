@@ -46,6 +46,11 @@ async function createIndexes(): Promise<void> {
 
   await db.collection(COLLECTIONS.discount_tiers).createIndex({ code: 1 }, { unique: true });
   await db.collection(COLLECTIONS.audit_logs).createIndex({ entity: 1, entity_id: 1 });
+  await db.collection(COLLECTIONS.password_reset_tokens).createIndex({ token_hash: 1 }, { unique: true });
+  await db.collection(COLLECTIONS.password_reset_tokens).createIndex(
+    { expires_at: 1 },
+    { expireAfterSeconds: 0 },
+  );
 
   logger.info('MongoDB indexes created');
 }

@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import {
   Calendar,
   ChevronDown,
+  LayoutDashboard,
   LogIn,
   LogOut,
   type LucideIcon,
@@ -18,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
-import { useAuthStore, useIsAuthenticated } from '@/features/auth/store';
+import { useAuthStore, useIsAdmin, useIsAuthenticated } from '@/features/auth/store';
 import { useCartStore } from '@/features/cart/store';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
@@ -34,6 +35,7 @@ interface NavItem {
 export function Topbar() {
   const { t } = useI18n();
   const isAuth = useIsAuthenticated();
+  const isAdmin = useIsAdmin();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -119,6 +121,9 @@ export function Topbar() {
                   <div className="border-b border-line px-3 py-2">
                     <p className="truncate text-sm font-medium text-fg">{user?.email}</p>
                   </div>
+                  {isAdmin && (
+                    <UserMenuLink to="/admin" icon={LayoutDashboard} label={t('admin.adminPanelCta')} onClick={() => setUserOpen(false)} />
+                  )}
                   <UserMenuLink to="/account/profile" icon={User} label={t('nav.account')} onClick={() => setUserOpen(false)} />
                   <UserMenuLink to="/account/addresses" icon={MapPin} label={t('account.addressesTitle')} onClick={() => setUserOpen(false)} />
                   <UserMenuLink to="/orders" icon={Receipt} label={t('nav.orders')} onClick={() => setUserOpen(false)} />
@@ -174,6 +179,12 @@ export function Topbar() {
             <div className="my-2 border-t border-line" />
             {isAuth ? (
               <>
+                {isAdmin && (
+                  <NavLink to="/admin" className={linkClass} onClick={() => setMenuOpen(false)}>
+                    <LayoutDashboard className="h-4 w-4" />
+                    {t('admin.adminPanelCta')}
+                  </NavLink>
+                )}
                 <NavLink to="/account/profile" className={linkClass} onClick={() => setMenuOpen(false)}>
                   <User className="h-4 w-4" />
                   {t('nav.account')}

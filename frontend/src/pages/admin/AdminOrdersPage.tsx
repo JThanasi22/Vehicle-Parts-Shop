@@ -1,68 +1,133 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/features/i18n';
-import { api } from '@/lib/api';
-import { formatCurrency, formatDate, formatOrderStatus } from '@/lib/format';
-import type { Order, Paginated } from '@/types/api';
-import { Button } from '@/components/ui/Button';
+import { api, getErrorMessage } from '@/lib/api';
+import type { AdminOrder, Paginated } from '@/types/api';
+import type { KanbanOrderStatus } from '@/lib/orderWorkflow';
+import { OrderKanbanBoard } from '@/components/admin/OrderKanbanBoard';
+import { AdminArchivedOrdersSection } from '@/components/admin/AdminArchivedOrdersSection';
+import { AdminOrderDetailModal } from '@/components/admin/AdminOrderDetailModal';
 import { Select } from '@/components/ui/Select';
-import { Table } from '@/components/ui/Table';
+import { TableToolbar } from '@/components/ui/TableToolbar';
 import { Spinner } from '@/components/ui/Spinner';
+import { filterTableRows } from '@/lib/tableFilters';
+import { KANBAN_ORDER_STATUSES } from '@/lib/orderWorkflow';
 
 export function AdminOrdersPage() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const [movingOrderId, setMovingOrderId] = useState<number | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-orders', page],
+    queryKey: ['admin-orders-board'],
     queryFn: async () => {
-      const res = await api.get<Paginated<Order>>('/admin/orders', { params: { page, pageSize: 20 } });
+      const res = await api.get<Paginated<AdminOrder>>('/admin/orders', {
+        params: { page: 1, pageSize: 200 },
+      });
       return res.data;
     },
   });
 
   const statusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) => {
-      const res = await api.patch<Order>(`/admin/orders/${id}/status`, { status });
+    mutationFn: async ({ id, status }: { id: number; status: KanbanOrderStatus }) => {
+      const res = await api.patch<AdminOrder>(`/admin/orders/${id}/status`, { status });
       return res.data;
     },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+    onMutate: async ({ id, status }) => {
+      setMovingOrderId(id);
+      setError(null);
+      await queryClient.cancelQueries({ queryKey: ['admin-orders-board'] });
+      const previous = queryClient.getQueryData<Paginated<AdminOrder>>(['admin-orders-board']);
+      if (previous) {
+        queryClient.setQueryData<Paginated<AdminOrder>>(['admin-orders-board'], {
+          ...previous,
+          items: previous.items.map((o) => (o.id === id ? { ...o, status } : o)),
+        });
+      }
+      return { previous };
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['admin-orders-board'], context.previous);
+      }
+      setError(getErrorMessage(err, t('admin.orderStatusUpdateFailed')));
+    },
+    onSettled: (_data, _err, vars) => {
+      setMovingOrderId(null);
+      void queryClient.invalidateQueries({ queryKey: ['admin-orders-board'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-stats'] });
+      if (vars) {
+        void queryClient.invalidateQueries({ queryKey: ['admin-order', vars.id] });
+      }
     },
   });
 
-  if (isLoading) return <Spinner />;
+  const filteredOrders = useMemo(() => {
+    let items = data?.items ?? [];
+    if (statusFilter) items = items.filter((o) => o.status === statusFilter);
+    return filterTableRows(items, search, [
+      (o) => o.reference,
+      (o) => o.customerName,
+      (o) => o.customerEmail,
+    ]);
+  }, [data, search, statusFilter]);
 
-  const statuses = ['CREATED', 'PAID', 'PREPARING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('');
+  };
+
+  if (isLoading) return <Spinner />;
 
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-bold">{t('admin.orders')}</h1>
-      <Table<Order>
-        keyField="id"
-        data={data?.items ?? []}
-        columns={[
-          { key: 'reference', header: t('orders.reference') },
-          { key: 'createdAt', header: t('common.date'), render: (row) => formatDate(row.createdAt) },
-          { key: 'status', header: t('common.status'), render: (row) => (
-            <Select
-              value={row.status}
-              onChange={(e) => statusMutation.mutate({ id: row.id, status: e.target.value })}
-              className="min-w-[9rem] py-1.5"
-            >
-              {statuses.map((s) => (
-                <option key={s} value={s}>{formatOrderStatus(s)}</option>
-              ))}
-            </Select>
-          )},
-          { key: 'total', header: t('common.totalLabel'), render: (row) => formatCurrency(row.total) },
-        ]}
+      <h1 className="mb-2 text-2xl font-bold">{t('admin.orders')}</h1>
+      <p className="mb-4 text-sm text-muted">{t('admin.ordersBoardHint')}</p>
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('admin.ordersSearchPlaceholder')}
+        hasFilters={Boolean(search.trim() || statusFilter)}
+        onReset={resetFilters}
+      >
+        <div className="lg:col-span-4">
+          <Select
+            label={t('common.status')}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">{t('admin.allStatuses')}</option>
+            {KANBAN_ORDER_STATUSES.map((status) => (
+              <option key={status} value={status}>{t(`status.${status}`)}</option>
+            ))}
+          </Select>
+        </div>
+      </TableToolbar>
+      {error ? (
+        <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <OrderKanbanBoard
+        orders={filteredOrders}
+        movingOrderId={movingOrderId}
+        onMove={(orderId, status) => statusMutation.mutate({ id: orderId, status })}
+        onOrderSelect={setSelectedOrderId}
       />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>←</Button>
-        <Button variant="secondary" size="sm" disabled={!data || page * 20 >= data.total} onClick={() => setPage(page + 1)}>→</Button>
-      </div>
+      <AdminArchivedOrdersSection
+        orders={filteredOrders}
+        onOrderSelect={setSelectedOrderId}
+      />
+      <AdminOrderDetailModal
+        orderId={selectedOrderId}
+        onClose={() => setSelectedOrderId(null)}
+        onStatusChange={(id, status) => statusMutation.mutate({ id, status })}
+        statusChanging={statusMutation.isPending}
+      />
     </div>
   );
 }

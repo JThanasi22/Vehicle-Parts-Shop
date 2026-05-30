@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError, ZodSchema } from 'zod';
 import { logger } from '../config/logger.js';
+import { captureException } from '../lib/sentry.js';
 import { AppError } from '../types/index.js';
 
 export function errorHandler(
@@ -28,6 +29,7 @@ export function errorHandler(
   }
 
   logger.error({ err }, 'Unhandled error');
+  captureException(err);
   res.status(500).json({
     error: 'INTERNAL_ERROR',
     message: 'An unexpected error occurred',

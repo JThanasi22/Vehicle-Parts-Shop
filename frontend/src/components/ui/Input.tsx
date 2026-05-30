@@ -13,7 +13,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="space-y-1.5">
         {label && (
-          <label htmlFor={inputId} className="block text-sm font-medium text-fg">
+          <label
+            htmlFor={inputId}
+            className={clsx('block text-sm font-medium', error ? 'text-red-600 dark:text-red-400' : 'text-fg')}
+          >
             {label}
           </label>
         )}

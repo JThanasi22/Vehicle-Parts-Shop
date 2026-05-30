@@ -7,6 +7,7 @@ import { HomePage } from '@/pages/HomePage';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { ForgotPage } from '@/pages/auth/ForgotPage';
+import { ResetPasswordPage } from '@/pages/auth/ResetPasswordPage';
 import { CatalogPage } from '@/pages/catalog/CatalogPage';
 import { PartDetailPage } from '@/pages/catalog/PartDetailPage';
 import { CartPage } from '@/pages/cart/CartPage';
@@ -22,10 +23,15 @@ import { VehiclesPage } from '@/pages/account/VehiclesPage';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { AdminPartsPage } from '@/pages/admin/AdminPartsPage';
 import { AdminOrdersPage } from '@/pages/admin/AdminOrdersPage';
+import { AdminAppointmentsPage } from '@/pages/admin/AdminAppointmentsPage';
 import { AdminUsersPage } from '@/pages/admin/AdminUsersPage';
 import { AdminApiKeysPage } from '@/pages/admin/AdminApiKeysPage';
 import { AdminZonesPage } from '@/pages/admin/AdminZonesPage';
+import { AdminInventoryPage } from '@/pages/admin/AdminInventoryPage';
+import { AdminWarehousesPage } from '@/pages/admin/AdminWarehousesPage';
+import { AdminDiscountTiersPage } from '@/pages/admin/AdminDiscountTiersPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ErrorPage } from '@/pages/ErrorPage';
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +41,7 @@ export const router = createBrowserRouter([
       { path: 'login', element: <LoginPage /> },
       { path: 'register', element: <RegisterPage /> },
       { path: 'forgot', element: <ForgotPage /> },
+      { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'catalog', element: <CatalogPage /> },
       { path: 'catalog/:id', element: <PartDetailPage /> },
     ],
@@ -45,8 +52,8 @@ export const router = createBrowserRouter([
       { path: 'cart', element: <CartPage /> },
       { path: 'checkout', element: <CheckoutPage /> },
       { path: 'orders', element: <OrderListPage /> },
-      { path: 'orders/:id', element: <OrderDetailPage /> },
       { path: 'orders/confirmed', element: <OrderConfirmedPage /> },
+      { path: 'orders/:id', element: <OrderDetailPage /> },
       { path: 'appointments', element: <MyAppointmentsPage /> },
       { path: 'appointments/book', element: <BookAppointmentPage /> },
       {
@@ -65,12 +72,17 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <AdminDashboardPage /> },
       { path: 'orders', element: <AdminOrdersPage /> },
+      { path: 'appointments', element: <AdminAppointmentsPage /> },
       { path: 'users', element: <AdminUsersPage /> },
       { path: 'parts', element: <AdminPartsPage /> },
       { path: 'zones', element: <AdminZonesPage /> },
+      { path: 'warehouses', element: <AdminWarehousesPage /> },
+      { path: 'inventory', element: <AdminInventoryPage /> },
+      { path: 'discount-tiers', element: <AdminDiscountTiersPage /> },
       { path: 'api-keys', element: <AdminApiKeysPage /> },
     ],
   },
+  { path: '/error', element: <ErrorPage /> },
   { path: '*', element: <NotFoundPage /> },
 ], {
   future: {

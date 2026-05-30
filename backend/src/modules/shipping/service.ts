@@ -34,9 +34,11 @@ async function getCachedDistance(
 ): Promise<number> {
   const redis = getRedis();
   const cacheKey = `dist:v1:${warehouseId}:${addressId}`;
-  const cached = await redis.get(cacheKey);
-  if (cached) {
-    return parseFloat(cached);
+  if (redis) {
+    const cached = await redis.get(cacheKey);
+    if (cached) {
+      return parseFloat(cached);
+    }
   }
 
   const dist = await distanceKm(
@@ -44,7 +46,9 @@ async function getCachedDistance(
     { latitude: dest.latitude, longitude: dest.longitude },
   );
 
-  await redis.set(cacheKey, String(dist), 'EX', 86400);
+  if (redis) {
+    await redis.set(cacheKey, String(dist), 'EX', 86400);
+  }
   return dist;
 }
 
@@ -75,10 +79,10 @@ function resolveCarrier(distanceKmVal: number): { carrier: string; etaDays: stri
 
 export async function computeShippingQuote(
   addressId: number,
-  warehouseId: number,
+  warehouseId: number | undefined,
   items: ShippingItem[],
   userId?: number,
-): Promise<ShippingQuoteResult & { subtotalCents: number }> {
+): Promise<ShippingQuoteResult & { subtotalCents: number; warehouseId: number }> {
   void userId;
   const db = getDb();
 
@@ -90,7 +94,16 @@ export async function computeShippingQuote(
     throw new AppError(400, 'ADDRESS_MISSING_COORDS', 'Address is missing coordinates');
   }
 
-  const warehouse = await db.collection(COLLECTIONS.warehouses).findOne({ id: warehouseId });
+  const resolvedWarehouseId =
+    warehouseId ??
+    (await selectWarehouseForItems(
+      { latitude: address.latitude as number, longitude: address.longitude as number },
+      items,
+    ));
+
+  const warehouse = await db
+    .collection(COLLECTIONS.warehouses)
+    .findOne({ id: resolvedWarehouseId });
   if (!warehouse) {
     throw new AppError(404, 'NOT_FOUND', 'Warehouse not found');
   }
@@ -113,7 +126,7 @@ export async function computeShippingQuote(
   }
 
   const dist = await getCachedDistance(
-    warehouseId,
+    resolvedWarehouseId,
     addressId,
     { latitude: warehouse.latitude as number, longitude: warehouse.longitude as number },
     { latitude: address.latitude as number, longitude: address.longitude as number },
@@ -138,13 +151,14 @@ export async function computeShippingQuote(
     carrier,
     etaDays,
     subtotalCents,
+    warehouseId: resolvedWarehouseId,
   };
 }
 
 export async function quoteForUser(
   userId: number,
   addressId: number,
-  warehouseId: number,
+  warehouseId: number | undefined,
   items: ShippingItem[],
 ) {
   const db = getDb();
@@ -163,6 +177,7 @@ export async function quoteForUser(
   return {
     distanceKm: quote.distanceKm,
     zoneId: quote.zoneId,
+    warehouseId: quote.warehouseId,
     cost: toApiMoney(quote.costCents),
     carrier: quote.carrier,
     subtotal: toApiMoney(quote.subtotalCents),
@@ -219,6 +234,63 @@ export async function quoteForDestination(
       cost: toApiMoney(decimalToCents(dist <= 100 ? postaCost : dhlCost)),
     },
   };
+}
+
+/**
+ * Picks the warehouse that can fulfil every item in full and is closest to the
+ * destination. Throws if no warehouse is configured or none has enough stock.
+ */
+export async function selectWarehouseForItems(
+  destination: ShippingCoords,
+  items: ShippingItem[],
+): Promise<number> {
+  const db = getDb();
+  const warehouses = await db.collection(COLLECTIONS.warehouses).find().toArray();
+  if (warehouses.length === 0) {
+    throw new AppError(422, 'NO_WAREHOUSE', 'No warehouse is configured');
+  }
+
+  const partIds = items.map((i) => i.partId);
+  const inventory = await db
+    .collection(COLLECTIONS.inventory)
+    .find({ part_id: { $in: partIds } })
+    .toArray();
+
+  const stockByWarehouse = new Map<number, Map<number, number>>();
+  for (const row of inventory) {
+    const wid = row.warehouse_id as number;
+    let stock = stockByWarehouse.get(wid);
+    if (!stock) {
+      stock = new Map();
+      stockByWarehouse.set(wid, stock);
+    }
+    stock.set(row.part_id as number, row.quantity as number);
+  }
+
+  const candidates = warehouses.filter((wh) => {
+    if (wh.latitude == null || wh.longitude == null) return false;
+    const stock = stockByWarehouse.get(wh.id as number);
+    if (!stock) return false;
+    return items.every((item) => (stock.get(item.partId) ?? 0) >= item.quantity);
+  });
+
+  if (candidates.length === 0) {
+    throw new AppError(409, 'INSUFFICIENT_STOCK', 'No warehouse has stock for all items');
+  }
+
+  let bestId = candidates[0]!.id as number;
+  let bestDist = Infinity;
+  for (const wh of candidates) {
+    const dist = await distanceKm(
+      { latitude: wh.latitude as number, longitude: wh.longitude as number },
+      destination,
+    );
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = wh.id as number;
+    }
+  }
+  return bestId;
 }
 
 export async function findNearestWarehouse(destination: ShippingCoords) {

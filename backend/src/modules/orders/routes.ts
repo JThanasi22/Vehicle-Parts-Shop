@@ -15,6 +15,8 @@ ordersRouter.get(
     const result = await orderService.listOrders(req.user!.id, {
       page: req.query.page ? Number(req.query.page) : undefined,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      status: req.query.status as string | undefined,
+      q: req.query.q as string | undefined,
     });
     res.json(result);
   }),
@@ -41,6 +43,17 @@ ordersRouter.post(
   '/:id/pay',
   asyncHandler(async (req, res) => {
     const result = await paymentService.createPaymentIntent(
+      req.user!.id,
+      Number(req.params.id),
+    );
+    res.json(result);
+  }),
+);
+
+ordersRouter.post(
+  '/:id/confirm-pay',
+  asyncHandler(async (req, res) => {
+    const result = await paymentService.confirmStripePayment(
       req.user!.id,
       Number(req.params.id),
     );

@@ -2,7 +2,13 @@ import { Router } from 'express';
 import { validate, asyncHandler } from '../../middleware/errorHandler.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import * as authService from './service.js';
-import { registerSchema, loginSchema, refreshSchema } from './schemas.js';
+import {
+  registerSchema,
+  loginSchema,
+  refreshSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from './schemas.js';
 
 export const authRouter = Router();
 
@@ -48,5 +54,23 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     const result = await authService.getMe(req.user!.id);
     res.json(result);
+  }),
+);
+
+authRouter.post(
+  '/forgot-password',
+  validate(forgotPasswordSchema),
+  asyncHandler(async (req, res) => {
+    await authService.requestPasswordReset(req.body.email);
+    res.status(204).send();
+  }),
+);
+
+authRouter.post(
+  '/reset-password',
+  validate(resetPasswordSchema),
+  asyncHandler(async (req, res) => {
+    await authService.resetPassword(req.body.token, req.body.password);
+    res.status(204).send();
   }),
 );

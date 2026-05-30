@@ -2,6 +2,8 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import { pinoHttp } from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
+import { loadOpenApiSpec } from './lib/swagger.js';
 import { corsOrigins } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -16,7 +18,6 @@ import { serviceCentersRouter } from './modules/service-centers/routes.js';
 import { adminRouter } from './modules/admin/routes.js';
 import { paymentsWebhookRouter } from './modules/payments/webhook.js';
 import { b2bRouter } from './modules/b2b-api/routes.js';
-
 export function createApp(): express.Application {
   const app = express();
 
@@ -42,6 +43,9 @@ export function createApp(): express.Application {
   app.use('/api/v1', serviceCentersRouter);
   app.use('/api/v1/admin', adminRouter);
   app.use('/public/v1', b2bRouter);
+
+  const openApiSpec = loadOpenApiSpec();
+  app.use('/public/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
   app.use(errorHandler);
 

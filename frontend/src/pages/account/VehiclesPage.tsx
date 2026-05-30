@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useValidatedForm } from '@/hooks/useValidatedForm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Car, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
-import { api } from '@/lib/api';
+import { api, getErrorMessage } from '@/lib/api';
 import type { Vehicle } from '@/types/api';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -12,6 +12,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface VehicleForm {
   make: string;
@@ -23,9 +24,11 @@ interface VehicleForm {
 
 export function VehiclesPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
+  const [saveError, setSaveError] = useState('');
 
   const { data: vehicles, isLoading, isError, refetch } = useQuery({
     queryKey: ['vehicles'],
@@ -35,17 +38,26 @@ export function VehiclesPage() {
     },
   });
 
-  const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<VehicleForm>();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    fieldError,
+    requiredRule,
+    formState: { isSubmitting },
+  } = useValidatedForm<VehicleForm>();
 
   const saveMutation = useMutation({
     mutationFn: async (data: VehicleForm) => {
-      const payload = {
-        make: data.make,
-        model: data.model,
+      const payload: Record<string, string | number> = {
+        make: data.make.trim(),
+        model: data.model.trim(),
         year: Number(data.year),
-        vin: data.vin || null,
-        licensePlate: data.licensePlate || null,
       };
+      const vin = data.vin.trim();
+      const plate = data.licensePlate.trim();
+      if (vin) payload.vin = vin;
+      if (plate) payload.plate = plate;
       if (editing) {
         const res = await api.patch<Vehicle>(`/vehicles/${editing.id}`, payload);
         return res.data;
@@ -57,7 +69,11 @@ export function VehiclesPage() {
       void queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       setModalOpen(false);
       setEditing(null);
+      setSaveError('');
       reset();
+    },
+    onError: (err) => {
+      setSaveError(getErrorMessage(err, t('common.error')));
     },
   });
 
@@ -72,11 +88,13 @@ export function VehiclesPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setSaveError('');
     reset();
     setModalOpen(true);
   };
 
   const openEdit = (vehicle: Vehicle) => {
+    setSaveError('');
     setEditing(vehicle);
     reset({
       make: vehicle.make,
@@ -136,8 +154,9 @@ export function VehiclesPage() {
                     size="sm"
                     aria-label={t('common.delete')}
                     className="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
-                    onClick={() => {
-                      if (window.confirm(t('account.deleteConfirm'))) deleteMutation.mutate(vehicle.id);
+                    onClick={async () => {
+                      if (await confirm({ message: t('account.deleteConfirm'), variant: 'danger' }))
+                        deleteMutation.mutate(vehicle.id);
                     }}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -159,11 +178,12 @@ export function VehiclesPage() {
         }
       >
         <form className="space-y-3">
-          <Input label={t('account.make')} {...register('make', { required: true })} />
-          <Input label={t('account.model')} {...register('model', { required: true })} />
-          <Input label={t('account.year')} type="number" {...register('year', { required: true })} />
+          <Input label={t('account.make')} error={fieldError('make')} {...register('make', requiredRule)} />
+          <Input label={t('account.model')} error={fieldError('model')} {...register('model', requiredRule)} />
+          <Input label={t('account.year')} type="number" error={fieldError('year')} {...register('year', requiredRule)} />
           <Input label={t('account.vin')} {...register('vin')} />
           <Input label={t('account.licensePlate')} {...register('licensePlate')} />
+          {saveError && <p className="text-sm text-red-600 dark:text-red-400">{saveError}</p>}
         </form>
       </Modal>
     </div>

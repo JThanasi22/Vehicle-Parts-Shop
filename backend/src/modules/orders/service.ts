@@ -5,8 +5,10 @@ import { toApiMoney } from '../../lib/money.js';
 import { parsePagination, skipLimit } from '../../lib/pagination.js';
 import { AppError } from '../../types/index.js';
 import { resolveDiscount } from '../discounts/service.js';
-import { computeShippingQuote } from '../shipping/service.js';
+import { computeShippingQuote, selectWarehouseForItems } from '../shipping/service.js';
 import { getStripe } from '../../lib/stripe.js';
+import { writeAuditLog } from '../../lib/audit.js';
+import { presignedInvoiceDownloadUrl } from '../../lib/objectStorage.js';
 import type { OrderStatus } from '../../types/index.js';
 
 function serializeOrderItem(doc: Record<string, unknown>, part?: Record<string, unknown>) {
@@ -51,18 +53,18 @@ function serializePayment(doc: Record<string, unknown>) {
   };
 }
 
-function serializeInvoice(doc: Record<string, unknown>) {
+async function serializeInvoice(doc: Record<string, unknown>) {
   return {
     id: doc.id,
     orderId: doc.order_id,
     number: doc.number,
     issuedAt: (doc.issued_at as Date).toISOString().slice(0, 10),
-    pdfUrl: doc.pdf_url,
+    pdfUrl: await presignedInvoiceDownloadUrl(doc, 'api'),
     total: toApiMoney(doc.total_cents as number),
   };
 }
 
-export function serializeOrder(
+export async function serializeOrder(
   order: Record<string, unknown>,
   extras?: {
     items?: Record<string, unknown>[];
@@ -93,7 +95,7 @@ export function serializeOrder(
     ),
     shipment: extras?.shipment ? serializeShipment(extras.shipment) : extras?.shipment,
     payments: extras?.payments?.map(serializePayment),
-    invoice: extras?.invoice ? serializeInvoice(extras.invoice) : extras?.invoice,
+    invoice: extras?.invoice ? await serializeInvoice(extras.invoice) : extras?.invoice,
   };
 }
 
@@ -113,12 +115,20 @@ async function loadOrderExtras(orderId: number) {
   return { items, shipment, payments, invoice, parts: partMap };
 }
 
-export async function listOrders(userId: number, query: { page?: number; pageSize?: number }) {
+export async function listOrders(
+  userId: number,
+  query: { page?: number; pageSize?: number; status?: string; q?: string },
+) {
   const db = getDb();
   const pagination = parsePagination(query);
   const { skip, limit } = skipLimit(pagination);
 
-  const filter = { user_id: userId };
+  const filter: Record<string, unknown> = { user_id: userId };
+  if (query.status) filter.status = query.status;
+  if (query.q) {
+    filter.reference = { $regex: query.q, $options: 'i' };
+  }
+
   const total = await db.collection(COLLECTIONS.orders).countDocuments(filter);
   const orders = await db
     .collection(COLLECTIONS.orders)
@@ -128,7 +138,7 @@ export async function listOrders(userId: number, query: { page?: number; pageSiz
     .limit(limit)
     .toArray();
 
-  const items = orders.map((o) => serializeOrder(o));
+  const items = await Promise.all(orders.map((o) => serializeOrder(o)));
   return { items, page: pagination.page, pageSize: pagination.pageSize, total };
 }
 
@@ -143,18 +153,18 @@ export async function getOrder(userId: number, orderId: number, isAdmin = false)
   }
 
   const extras = await loadOrderExtras(orderId);
-  return serializeOrder(order, extras);
+  return await serializeOrder(order, extras);
 }
 
 export async function createOrder(
   userId: number,
   input: {
     shippingAddressId: number;
-    warehouseId: number;
+    warehouseId?: number;
     items: Array<{ partId: number; quantity: number }>;
   },
 ) {
-  return withTransaction(async (session) => {
+  const order = await withTransaction(async (session) => {
     const db = getDb();
     const partIds = input.items.map((i) => i.partId);
 
@@ -164,6 +174,9 @@ export async function createOrder(
     );
     if (!address) {
       throw new AppError(404, 'NOT_FOUND', 'Shipping address not found');
+    }
+    if (address.latitude == null || address.longitude == null) {
+      throw new AppError(400, 'ADDRESS_MISSING_COORDS', 'Shipping address is missing coordinates');
     }
 
     const parts = await db
@@ -176,12 +189,20 @@ export async function createOrder(
     }
 
     const partMap = new Map(parts.map((p) => [p.id as number, p]));
+
+    // Pick the nearest warehouse that can fulfil every item. The atomic
+    // decrement below still enforces stock if it changed since selection.
+    const warehouseId = await selectWarehouseForItems(
+      { latitude: address.latitude as number, longitude: address.longitude as number },
+      input.items,
+    );
+
     const insufficient: string[] = [];
 
     for (const item of input.items) {
       const result = await db.collection(COLLECTIONS.inventory).findOneAndUpdate(
         {
-          warehouse_id: input.warehouseId,
+          warehouse_id: warehouseId,
           part_id: item.partId,
           quantity: { $gte: item.quantity },
         },
@@ -208,7 +229,7 @@ export async function createOrder(
     const discount = await resolveDiscount(userId, subtotalCents);
     const shipping = await computeShippingQuote(
       input.shippingAddressId,
-      input.warehouseId,
+      warehouseId,
       input.items,
       userId,
     );
@@ -223,7 +244,7 @@ export async function createOrder(
       reference,
       user_id: userId,
       shipping_address_id: input.shippingAddressId,
-      warehouse_id: input.warehouseId,
+      warehouse_id: warehouseId,
       subtotal_cents: subtotalCents,
       discount_pct: discount.totalPercent,
       discount_amount_cents: discount.amountCents,
@@ -273,7 +294,7 @@ export async function createOrder(
     );
 
     const partMapForSerialize = partMap;
-    return serializeOrder(orderDoc, {
+    return await serializeOrder(orderDoc, {
       items: orderItems,
       shipment: {
         id: shipmentId,
@@ -292,10 +313,18 @@ export async function createOrder(
       parts: partMapForSerialize,
     });
   });
+  await writeAuditLog({
+    userId,
+    action: 'ORDER_CREATED',
+    entity: 'orders',
+    entityId: String(order.id),
+    metadata: { reference: order.reference },
+  });
+  return order;
 }
 
 export async function cancelOrder(userId: number, orderId: number, isAdmin = false) {
-  return withTransaction(async (session) => {
+  const order = await withTransaction(async (session) => {
     const db = getDb();
     const filter: Record<string, unknown> = { id: orderId };
     if (!isAdmin) filter.user_id = userId;
@@ -350,24 +379,88 @@ export async function cancelOrder(userId: number, orderId: number, isAdmin = fal
       { session },
     );
 
+    await db.collection(COLLECTIONS.shipments).updateOne(
+      { order_id: orderId },
+      { $set: { status: 'CANCELLED' } },
+      { session },
+    );
+
     const updated = await db.collection(COLLECTIONS.orders).findOne({ id: orderId }, { session });
     const extras = await loadOrderExtras(orderId);
-    return serializeOrder(updated!, extras);
+    return await serializeOrder(updated!, extras);
   });
+  await writeAuditLog({
+    userId,
+    action: 'ORDER_CANCELLED',
+    entity: 'orders',
+    entityId: String(orderId),
+  });
+  return order;
+}
+
+async function syncShipmentForOrderStatus(
+  orderId: number,
+  status: OrderStatus,
+  now: Date,
+): Promise<void> {
+  const db = getDb();
+  const shipmentUpdate: Record<string, unknown> = {};
+
+  if (status === 'SHIPPED') {
+    shipmentUpdate.status = 'SHIPPED';
+    shipmentUpdate.shipped_at = now;
+  } else if (status === 'DELIVERED') {
+    shipmentUpdate.status = 'DELIVERED';
+    shipmentUpdate.delivered_at = now;
+    const shipment = await db.collection(COLLECTIONS.shipments).findOne({ order_id: orderId });
+    if (shipment && !shipment.shipped_at) {
+      shipmentUpdate.shipped_at = now;
+    }
+  } else if (status === 'CANCELLED' || status === 'REFUNDED') {
+    shipmentUpdate.status = 'CANCELLED';
+  }
+
+  if (Object.keys(shipmentUpdate).length === 0) return;
+
+  await db.collection(COLLECTIONS.shipments).updateOne({ order_id: orderId }, { $set: shipmentUpdate });
 }
 
 export async function updateOrderStatus(orderId: number, status: OrderStatus) {
   const db = getDb();
+  const existing = await db.collection(COLLECTIONS.orders).findOne({ id: orderId });
+  if (!existing) {
+    throw new AppError(404, 'NOT_FOUND', 'Order not found');
+  }
+
+  const now = new Date();
+  const update: Record<string, unknown> = { status, updated_at: now };
+
+  const wasPaid = PAID_STATUSES.includes(existing.status as OrderStatus);
+  const becomesPaid = status === 'PAID' && !wasPaid;
+  if (becomesPaid || (status === 'PAID' && !existing.paid_at)) {
+    update.paid_at = existing.paid_at ?? now;
+  }
+
   const result = await db.collection(COLLECTIONS.orders).findOneAndUpdate(
     { id: orderId },
-    { $set: { status, updated_at: new Date() } },
+    { $set: update },
     { returnDocument: 'after' },
   );
   if (!result) {
     throw new AppError(404, 'NOT_FOUND', 'Order not found');
   }
+
+  if (becomesPaid) {
+    await db.collection(COLLECTIONS.payments).updateMany(
+      { order_id: orderId, status: 'PENDING' },
+      { $set: { status: 'SUCCEEDED' } },
+    );
+  }
+
+  await syncShipmentForOrderStatus(orderId, status, now);
+
   const extras = await loadOrderExtras(orderId);
-  return serializeOrder(result, extras);
+  return await serializeOrder(result, extras);
 }
 
 export async function getOrderForPayment(userId: number, orderId: number) {
@@ -387,9 +480,35 @@ export async function getOrderForPayment(userId: number, orderId: number) {
 
 export async function markOrderPaid(orderId: number, session?: ClientSession) {
   const db = getDb();
+  const now = new Date();
   await db.collection(COLLECTIONS.orders).updateOne(
     { id: orderId },
-    { $set: { status: 'PAID', updated_at: new Date() } },
+    { $set: { status: 'PAID', updated_at: now, paid_at: now } },
     { session },
+  );
+}
+
+const PAID_STATUSES: OrderStatus[] = ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'];
+
+export async function recordOrderPaid(orderId: number): Promise<void> {
+  const db = getDb();
+  const order = await db.collection(COLLECTIONS.orders).findOne({ id: orderId });
+  if (!order) return;
+
+  const now = new Date();
+  await db.collection(COLLECTIONS.orders).updateOne(
+    { id: orderId },
+    {
+      $set: {
+        status: 'PAID',
+        updated_at: now,
+        paid_at: order.paid_at ?? now,
+      },
+    },
+  );
+
+  await db.collection(COLLECTIONS.payments).updateMany(
+    { order_id: orderId, status: 'PENDING' },
+    { $set: { status: 'SUCCEEDED' } },
   );
 }

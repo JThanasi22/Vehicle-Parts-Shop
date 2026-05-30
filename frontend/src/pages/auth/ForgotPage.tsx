@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useI18n } from '@/features/i18n';
+import { api, getErrorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { AuthShell } from './AuthShell';
@@ -11,6 +12,7 @@ import { AuthShell } from './AuthShell';
 export function ForgotPage() {
   const { t } = useI18n();
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
 
   const schema = z.object({
     email: z.string().email(t('validation.invalidEmail')),
@@ -22,8 +24,14 @@ export function ForgotPage() {
     resolver: zodResolver(schema),
   });
 
-  const onSubmit = async () => {
-    setSubmitted(true);
+  const onSubmit = async (data: FormData) => {
+    setError('');
+    try {
+      await api.post('/auth/forgot-password', { email: data.email });
+      setSubmitted(true);
+    } catch (err) {
+      setError(getErrorMessage(err, t('common.error')));
+    }
   };
 
   return (
@@ -38,6 +46,7 @@ export function ForgotPage() {
           <p className="mb-4 text-sm text-muted">{t('auth.forgotHint')}</p>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <Input label={t('common.email')} type="email" error={errors.email?.message} {...register('email')} />
+            {error && <p className="text-sm text-red-600">{error}</p>}
             <Button type="submit" loading={isSubmitting} className="w-full">
               {t('auth.forgotButton')}
             </Button>

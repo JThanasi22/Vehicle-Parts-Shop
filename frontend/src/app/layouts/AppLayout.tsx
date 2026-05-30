@@ -1,12 +1,17 @@
 import { Navigate, Outlet } from 'react-router-dom';
-import { useIsAuthenticated } from '@/features/auth/store';
+import { useIsAuthenticated, useIsOperator } from '@/features/auth/store';
 import { Topbar } from './Topbar';
 
 export function AppLayout() {
   const isAuth = useIsAuthenticated();
+  const isOperator = useIsOperator();
 
   if (!isAuth) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (isOperator) {
+    return <Navigate to="/admin" replace />;
   }
 
   return (

@@ -22,11 +22,12 @@ const stripeKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
 const stripePromise = stripeKey ? loadStripe(stripeKey) : null;
 
 interface CardPaymentFormProps {
+  orderId: number;
   orderReference: string;
   onSuccess: () => void;
 }
 
-function CardPaymentForm({ orderReference, onSuccess }: CardPaymentFormProps) {
+function CardPaymentForm({ orderId, orderReference, onSuccess }: CardPaymentFormProps) {
   const { t } = useI18n();
   const stripe = useStripe();
   const elements = useElements();
@@ -44,6 +45,13 @@ function CardPaymentForm({ orderReference, onSuccess }: CardPaymentFormProps) {
     });
     if (stripeError) {
       setError(stripeError.message ?? t('checkout.paymentError'));
+      setProcessing(false);
+      return;
+    }
+    try {
+      await api.post(`/orders/${orderId}/confirm-pay`);
+    } catch (err) {
+      setError(getErrorMessage(err, t('checkout.paymentError')));
       setProcessing(false);
       return;
     }
@@ -125,6 +133,7 @@ export function OrderPaymentPanel({
       <Card title={t('checkout.payTitle')}>
         <Elements stripe={stripePromise} options={{ clientSecret }}>
           <CardPaymentForm
+            orderId={orderId}
             orderReference={orderReference}
             onSuccess={() => finish('stripe')}
           />

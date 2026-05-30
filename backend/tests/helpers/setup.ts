@@ -61,6 +61,13 @@ export async function seedMinimalFixtures(): Promise<{
     longitude: 19.8187,
   });
 
+  await db.collection(COLLECTIONS.categories).insertOne({
+    id: 1,
+    name: 'Frena',
+    slug: 'frena',
+    parent_id: null,
+  });
+
   await db.collection(COLLECTIONS.parts).insertOne({
     id: 1,
     sku: 'BRK-0123',

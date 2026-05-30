@@ -1,15 +1,20 @@
 import { Worker } from 'bullmq';
-import { Redis } from 'ioredis';
 import { connectDb } from '../db/client.js';
-import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { QUEUE_NAME, processSendInvoiceEmail } from './sendInvoiceEmail.js';
+import { createRedisClient, isRedisEnabled } from '../lib/redis.js';
+import { QUEUE_NAME, ensureRecomputeTiersSchedule, processSendInvoiceEmail } from './sendInvoiceEmail.js';
+import { processSendOrderStatusEmail } from './sendOrderStatusEmail.js';
+import { processSendAppointmentReportEmail } from './sendAppointmentReportEmail.js';
 import { run as recomputeTiers } from './recomputeTiers.js';
 
 async function main(): Promise<void> {
   await connectDb();
 
-  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  if (!isRedisEnabled()) {
+    throw new Error('REDIS_URL is required to run the worker');
+  }
+
+  const connection = createRedisClient();
 
   const worker = new Worker(
     QUEUE_NAME,
@@ -17,6 +22,14 @@ async function main(): Promise<void> {
       switch (job.name) {
         case 'sendInvoiceEmail':
           await processSendInvoiceEmail(job.data.orderId as number);
+          break;
+        case 'sendOrderStatusEmail': {
+          const { orderId, newStatus } = job.data as { orderId: number; newStatus: string };
+          await processSendOrderStatusEmail(orderId, newStatus as import('../types/index.js').OrderStatus);
+          break;
+        }
+        case 'sendAppointmentReportEmail':
+          await processSendAppointmentReportEmail(job.data.appointmentId as number);
           break;
         case 'recomputeTiers':
           await recomputeTiers();
@@ -36,6 +49,7 @@ async function main(): Promise<void> {
     logger.info({ jobId: job.id, jobName: job.name }, 'Job completed');
   });
 
+  await ensureRecomputeTiersSchedule();
   logger.info({ queue: QUEUE_NAME }, 'BullMQ worker started');
 }
 

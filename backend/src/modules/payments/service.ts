@@ -3,7 +3,7 @@ import { nextId } from '../../lib/reference.js';
 import { getStripe } from '../../lib/stripe.js';
 import { AppError } from '../../types/index.js';
 import { getOrderForPayment, markOrderPaid } from '../orders/service.js';
-import { enqueueSendInvoiceEmail } from '../../jobs/sendInvoiceEmail.js';
+import { ensureInvoiceForPaidOrder } from '../invoices/service.js';
 
 export async function createPaymentIntent(userId: number, orderId: number) {
   const order = await getOrderForPayment(userId, orderId);
@@ -52,6 +52,64 @@ export async function createPaymentIntent(userId: number, orderId: number) {
   return { clientSecret: intent.client_secret, paymentId };
 }
 
+async function completeStripePaymentIfSucceeded(providerRef: string): Promise<boolean> {
+  const stripe = getStripe();
+  const intent = await stripe.paymentIntents.retrieve(providerRef);
+  if (intent.status === 'succeeded') {
+    await handlePaymentSucceeded(intent.id);
+    return true;
+  }
+  return false;
+}
+
+export async function confirmStripePayment(userId: number, orderId: number) {
+  const db = getDb();
+  const order = await db.collection(COLLECTIONS.orders).findOne({
+    id: orderId,
+    user_id: userId,
+  });
+  if (!order) {
+    throw new AppError(404, 'NOT_FOUND', 'Order not found');
+  }
+
+  const payment = await db.collection(COLLECTIONS.payments).findOne({
+    order_id: orderId,
+    provider: 'stripe',
+    status: { $in: ['PENDING', 'SUCCEEDED'] },
+  });
+  if (!payment) {
+    throw new AppError(400, 'NO_STRIPE_PAYMENT', 'No card payment found for this order');
+  }
+
+  if (order.status === 'PAID') {
+    await ensureInvoiceForPaidOrder(orderId);
+    return { status: 'paid' as const, paymentId: payment.id as number };
+  }
+
+  if (order.status !== 'CREATED') {
+    throw new AppError(400, 'INVALID_STATUS', 'Order is not payable');
+  }
+
+  if (payment.status === 'SUCCEEDED') {
+    await markOrderPaid(orderId);
+    await ensureInvoiceForPaidOrder(orderId);
+    return { status: 'paid' as const, paymentId: payment.id as number };
+  }
+
+  const completed = await completeStripePaymentIfSucceeded(payment.provider_ref as string);
+  if (completed) {
+    return { status: 'paid' as const, paymentId: payment.id as number };
+  }
+
+  const stripe = getStripe();
+  const intent = await stripe.paymentIntents.retrieve(payment.provider_ref as string);
+  if (intent.status === 'processing') {
+    throw new AppError(400, 'PAYMENT_PROCESSING', 'Card payment is still processing');
+  }
+
+  throw new AppError(400, 'PAYMENT_NOT_COMPLETE', 'Card payment was not completed');
+}
+
 export async function confirmCashOnPickup(userId: number, orderId: number) {
   const order = await getOrderForPayment(userId, orderId);
   const db = getDb();
@@ -62,6 +120,17 @@ export async function confirmCashOnPickup(userId: number, orderId: number) {
   });
   if (existing?.status === 'SUCCEEDED') {
     throw new AppError(400, 'ALREADY_PAID', 'Order is already paid');
+  }
+  if (existing?.provider === 'stripe' && existing.status === 'PENDING') {
+    const paid = await completeStripePaymentIfSucceeded(existing.provider_ref as string);
+    if (paid) {
+      throw new AppError(400, 'ALREADY_PAID', 'Order is already paid');
+    }
+    throw new AppError(
+      400,
+      'CARD_PAYMENT_IN_PROGRESS',
+      'A card payment was already started for this order. Complete or cancel it before choosing cash.',
+    );
   }
   if (existing) {
     throw new AppError(400, 'PAYMENT_IN_PROGRESS', 'Payment already initiated for this order');
@@ -87,23 +156,26 @@ export async function handlePaymentSucceeded(paymentIntentId: string): Promise<v
   const payment = await db.collection(COLLECTIONS.payments).findOne({
     provider_ref: paymentIntentId,
   });
-  if (!payment || payment.status === 'SUCCEEDED') {
+  if (!payment) {
     return;
   }
 
   const orderId = payment.order_id as number;
 
-  await db.collection(COLLECTIONS.payments).updateOne(
-    { id: payment.id },
-    { $set: { status: 'SUCCEEDED' } },
-  );
+  if (payment.status !== 'SUCCEEDED') {
+    await db.collection(COLLECTIONS.payments).updateOne(
+      { id: payment.id },
+      { $set: { status: 'SUCCEEDED' } },
+    );
+  }
+
   await markOrderPaid(orderId);
 
   try {
-    await enqueueSendInvoiceEmail(orderId);
+    await ensureInvoiceForPaidOrder(orderId);
   } catch (err) {
     const { logger } = await import('../../config/logger.js');
-    logger.error({ err, orderId }, 'Failed to enqueue invoice email job');
+    logger.error({ err, orderId }, 'Failed to create invoice after card payment');
   }
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useValidatedForm } from '@/hooks/useValidatedForm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge } from '@/components/ui/Badge';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface AddressForm {
   label: string;
@@ -28,6 +29,7 @@ interface AddressForm {
 
 export function AddressesPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Address | null>(null);
@@ -41,7 +43,16 @@ export function AddressesPage() {
     },
   });
 
-  const { register, handleSubmit, reset, setValue, watch, formState: { isSubmitting } } = useForm<AddressForm>();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    watch,
+    fieldError,
+    requiredRule,
+    formState: { isSubmitting },
+  } = useValidatedForm<AddressForm>();
 
   const latitude = watch('latitude');
   const longitude = watch('longitude');
@@ -179,8 +190,9 @@ export function AddressesPage() {
                     size="sm"
                     aria-label={t('common.delete')}
                     className="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
-                    onClick={() => {
-                      if (window.confirm(t('account.deleteConfirm'))) deleteMutation.mutate(addr.id);
+                    onClick={async () => {
+                      if (await confirm({ message: t('account.deleteConfirm'), variant: 'danger' }))
+                        deleteMutation.mutate(addr.id);
                     }}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -207,15 +219,34 @@ export function AddressesPage() {
           </>
         }
       >
-        <form className="space-y-4">
-          <AddressMapPicker value={mapValue} onChange={handleMapChange} />
-          {coordsError && <p className="text-sm text-red-600">{coordsError}</p>}
-          <Input label={t('account.label')} {...register('label')} />
-          <Input label={t('account.line1')} {...register('line1', { required: true })} />
-          <Input label={t('account.line2')} {...register('line2')} />
-          <Input label={t('account.city')} {...register('city', { required: true })} />
-          <Input label={t('account.postalCode')} {...register('postalCode', { required: true })} />
-          <Input label={t('account.country')} {...register('country', { required: true })} />
+        <form className="space-y-6" noValidate>
+          <div className={coordsError ? 'rounded-2xl ring-2 ring-red-500/60' : undefined}>
+            <AddressMapPicker key={editing?.id ?? 'new'} value={mapValue} onChange={handleMapChange} />
+          </div>
+          {coordsError && <p className="text-sm text-red-600 dark:text-red-400">{coordsError}</p>}
+          <div>
+            <h3 className="mb-4 text-sm font-semibold text-fg">{t('account.addressDetailsSection')}</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Input label={t('account.label')} placeholder={t('account.labelPlaceholder')} {...register('label')} />
+              </div>
+              <div className="sm:col-span-2">
+                <Input label={t('account.line1')} error={fieldError('line1')} {...register('line1', requiredRule)} />
+              </div>
+              <div className="sm:col-span-2">
+                <Input label={t('account.line2')} {...register('line2')} />
+              </div>
+              <Input label={t('account.city')} error={fieldError('city')} {...register('city', requiredRule)} />
+              <Input
+                label={t('account.postalCode')}
+                error={fieldError('postalCode')}
+                {...register('postalCode', requiredRule)}
+              />
+              <div className="sm:col-span-2">
+                <Input label={t('account.country')} error={fieldError('country')} {...register('country', requiredRule)} />
+              </div>
+            </div>
+          </div>
         </form>
       </Modal>
     </div>

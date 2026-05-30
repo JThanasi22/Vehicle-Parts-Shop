@@ -1,9 +1,16 @@
-import { Outlet } from 'react-router-dom';
+import { Navigate, Outlet } from 'react-router-dom';
 import { useI18n } from '@/features/i18n';
+import { useIsAuthenticated, useIsOperator } from '@/features/auth/store';
 import { Topbar } from './Topbar';
 
 export function PublicLayout() {
   const { t } = useI18n();
+  const isAuth = useIsAuthenticated();
+  const isOperator = useIsOperator();
+
+  if (isAuth && isOperator) {
+    return <Navigate to="/admin" replace />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col">

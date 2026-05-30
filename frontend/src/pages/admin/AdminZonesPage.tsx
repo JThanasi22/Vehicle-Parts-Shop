@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useMemo, useState } from 'react';
+import { useValidatedForm } from '@/hooks/useValidatedForm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/features/i18n';
 import { api } from '@/lib/api';
@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { Table } from '@/components/ui/Table';
+import { TableToolbar } from '@/components/ui/TableToolbar';
 import { Spinner } from '@/components/ui/Spinner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { filterTableRows } from '@/lib/tableFilters';
 
 interface ZoneForm {
   name: string;
@@ -23,6 +26,7 @@ export function AdminZonesPage() {
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ShippingZone | null>(null);
+  const [search, setSearch] = useState('');
 
   const { data: zones, isLoading } = useQuery({
     queryKey: ['admin-zones'],
@@ -32,7 +36,14 @@ export function AdminZonesPage() {
     },
   });
 
-  const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<ZoneForm>();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    fieldError,
+    requiredRule,
+    formState: { isSubmitting },
+  } = useValidatedForm<ZoneForm>();
 
   const saveMutation = useMutation({
     mutationFn: async (form: ZoneForm) => {
@@ -83,6 +94,11 @@ export function AdminZonesPage() {
     setModalOpen(true);
   };
 
+  const filteredZones = useMemo(
+    () => filterTableRows(zones ?? [], search, [(z) => z.name]),
+    [zones, search],
+  );
+
   if (isLoading) return <Spinner />;
 
   return (
@@ -91,9 +107,19 @@ export function AdminZonesPage() {
         <h1 className="text-2xl font-bold">{t('admin.zones')}</h1>
         <Button onClick={openCreate}>{t('admin.createZone')}</Button>
       </div>
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('admin.zonesSearchPlaceholder')}
+        hasFilters={Boolean(search.trim())}
+        onReset={() => setSearch('')}
+      />
+      {filteredZones.length === 0 ? (
+        <EmptyState title={t('catalog.noResults')} />
+      ) : (
       <Table<ShippingZone>
         keyField="id"
-        data={zones ?? []}
+        data={filteredZones}
         columns={[
           { key: 'name', header: t('admin.name') },
           { key: 'baseFee', header: t('admin.baseFee'), render: (row) => formatCurrency(row.baseFee) },
@@ -107,6 +133,7 @@ export function AdminZonesPage() {
           )},
         ]}
       />
+      )}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -118,9 +145,9 @@ export function AdminZonesPage() {
         }
       >
         <form className="space-y-3">
-          <Input label={t('admin.name')} {...register('name', { required: true })} />
-          <Input label={t('admin.baseFee')} type="number" step="0.01" {...register('baseFee', { required: true })} />
-          <Input label={t('admin.perKmFee')} type="number" step="0.0001" {...register('perKmFee', { required: true })} />
+          <Input label={t('admin.name')} error={fieldError('name')} {...register('name', requiredRule)} />
+          <Input label={t('admin.baseFee')} type="number" step="0.01" error={fieldError('baseFee')} {...register('baseFee', requiredRule)} />
+          <Input label={t('admin.perKmFee')} type="number" step="0.0001" error={fieldError('perKmFee')} {...register('perKmFee', requiredRule)} />
           <Input label={t('admin.maxKm')} type="number" {...register('maxKm')} />
         </form>
       </Modal>

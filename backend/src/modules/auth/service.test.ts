@@ -4,7 +4,9 @@ import bcrypt from 'bcrypt';
 const users: Record<string, unknown>[] = [];
 const profiles: Record<string, unknown>[] = [];
 const refreshTokens: Record<string, unknown>[] = [];
+const auditLogs: Record<string, unknown>[] = [];
 let nextUserId = 1;
+let auditSeq = 0;
 
 const dbMock = {
   collection: (name: string) => {
@@ -66,6 +68,18 @@ const dbMock = {
         findOne: jest.fn(async () => null),
       };
     }
+    if (name === 'audit_logs') {
+      return {
+        insertOne: jest.fn(async (doc: Record<string, unknown>) => {
+          auditLogs.push(doc);
+        }),
+      };
+    }
+    if (name === 'counters') {
+      return {
+        findOneAndUpdate: jest.fn(async () => ({ seq: ++auditSeq })),
+      };
+    }
     throw new Error(`Unexpected collection ${name}`);
   },
 };
@@ -76,6 +90,9 @@ jest.unstable_mockModule('../../db/client.js', () => ({
     customer_profiles: 'customer_profiles',
     refresh_tokens: 'refresh_tokens',
     discount_tiers: 'discount_tiers',
+    audit_logs: 'audit_logs',
+    counters: 'counters',
+    password_reset_tokens: 'password_reset_tokens',
   },
   getDb: () => dbMock,
 }));

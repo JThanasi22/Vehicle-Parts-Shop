@@ -4,12 +4,10 @@ import type { CartItem } from '@/types/api';
 
 interface CartState {
   items: CartItem[];
-  warehouseId: number;
   addItem: (item: Omit<CartItem, 'quantity'>, quantity?: number) => void;
   removeItem: (partId: number) => void;
   updateQuantity: (partId: number, quantity: number) => void;
   clear: () => void;
-  setWarehouseId: (id: number) => void;
   totalItems: () => number;
   subtotal: () => number;
 }
@@ -18,7 +16,6 @@ export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
       items: [],
-      warehouseId: 1,
       addItem: (item, quantity = 1) => {
         set((state) => {
           const existing = state.items.find((i) => i.partId === item.partId);
@@ -46,7 +43,6 @@ export const useCartStore = create<CartState>()(
         }));
       },
       clear: () => set({ items: [] }),
-      setWarehouseId: (id) => set({ warehouseId: id }),
       totalItems: () => get().items.reduce((sum, i) => sum + i.quantity, 0),
       subtotal: () => get().items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0),
     }),

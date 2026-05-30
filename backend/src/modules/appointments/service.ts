@@ -1,8 +1,45 @@
 import { COLLECTIONS, getDb } from '../../db/client.js';
 import { nextId } from '../../lib/reference.js';
+import { parsePagination, skipLimit } from '../../lib/pagination.js';
+import { writeAuditLog } from '../../lib/audit.js';
+import { enqueueSendAppointmentReportEmail } from '../../jobs/sendAppointmentReportEmail.js';
+import { logger } from '../../config/logger.js';
+import {
+  normalizePartInspections,
+  type VehiclePartInspectionInput,
+} from '../../lib/vehicleInspection.js';
 import { AppError } from '../../types/index.js';
+import type { AppointmentStatus } from '../../types/index.js';
 
-function serializeAppointment(doc: Record<string, unknown>) {
+function serializePartInspections(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => {
+      const row = item as Record<string, unknown>;
+      return {
+        partId: String(row.part_id ?? row.partId ?? ''),
+        note: String(row.note ?? ''),
+        condition: row.condition as 'OK' | 'ATTENTION' | 'REPLACED' | undefined,
+      };
+    })
+    .filter((item) => item.partId && item.note);
+}
+
+function serializeAppointment(
+  doc: Record<string, unknown>,
+  extras?: {
+    user?: Record<string, unknown> | null;
+    vehicle?: Record<string, unknown> | null;
+    serviceCenter?: Record<string, unknown> | null;
+    serviceType?: Record<string, unknown> | null;
+  },
+) {
+  const vehicle = extras?.vehicle;
+  const serviceCenter = extras?.serviceCenter;
+  const serviceType = extras?.serviceType;
+  const user = extras?.user;
+
   return {
     id: doc.id,
     userId: doc.user_id,
@@ -11,9 +48,79 @@ function serializeAppointment(doc: Record<string, unknown>) {
     serviceTypeId: doc.service_type_id,
     scheduledAt: (doc.scheduled_at as Date).toISOString(),
     status: doc.status,
-    notes: doc.notes,
+    notes: (doc.notes as string | null) ?? null,
+    completionNote: (doc.completion_note as string | null) ?? null,
+    partInspections: serializePartInspections(doc.part_inspections),
     createdAt: (doc.created_at as Date).toISOString(),
+    customerEmail: user ? (user.email as string) : undefined,
+    customerName: user
+      ? [user.first_name, user.last_name].filter(Boolean).join(' ') || (user.email as string)
+      : undefined,
+    serviceCenter: serviceCenter
+      ? {
+          id: serviceCenter.id,
+          name: serviceCenter.name,
+          address: serviceCenter.address,
+          city: serviceCenter.city,
+          latitude: serviceCenter.latitude,
+          longitude: serviceCenter.longitude,
+          phone: serviceCenter.phone,
+        }
+      : undefined,
+    serviceType: serviceType
+      ? {
+          id: serviceType.id,
+          code: serviceType.code,
+          name: serviceType.name,
+          defaultDurationMin: serviceType.default_duration_min,
+        }
+      : undefined,
+    vehicle: vehicle
+      ? {
+          id: vehicle.id,
+          make: vehicle.make,
+          model: vehicle.model,
+          year: vehicle.year,
+          vin: (vehicle.vin as string | null) ?? null,
+          licensePlate: (vehicle.plate as string | null) ?? null,
+        }
+      : undefined,
   };
+}
+
+async function loadAppointmentExtras(
+  docs: Record<string, unknown>[],
+): Promise<Map<number, Parameters<typeof serializeAppointment>[1]>> {
+  if (docs.length === 0) return new Map();
+
+  const db = getDb();
+  const userIds = [...new Set(docs.map((d) => d.user_id as number))];
+  const vehicleIds = [...new Set(docs.map((d) => d.vehicle_id as number))];
+  const centerIds = [...new Set(docs.map((d) => d.service_center_id as number))];
+  const typeIds = [...new Set(docs.map((d) => d.service_type_id as number))];
+
+  const [users, vehicles, centers, types] = await Promise.all([
+    db.collection(COLLECTIONS.users).find({ id: { $in: userIds } }).toArray(),
+    db.collection(COLLECTIONS.vehicles).find({ id: { $in: vehicleIds } }).toArray(),
+    db.collection(COLLECTIONS.service_centers).find({ id: { $in: centerIds } }).toArray(),
+    db.collection(COLLECTIONS.service_types).find({ id: { $in: typeIds } }).toArray(),
+  ]);
+
+  const userMap = new Map(users.map((u) => [u.id as number, u]));
+  const vehicleMap = new Map(vehicles.map((v) => [v.id as number, v]));
+  const centerMap = new Map(centers.map((c) => [c.id as number, c]));
+  const typeMap = new Map(types.map((t) => [t.id as number, t]));
+
+  const result = new Map<number, Parameters<typeof serializeAppointment>[1]>();
+  for (const doc of docs) {
+    result.set(doc.id as number, {
+      user: userMap.get(doc.user_id as number) ?? null,
+      vehicle: vehicleMap.get(doc.vehicle_id as number) ?? null,
+      serviceCenter: centerMap.get(doc.service_center_id as number) ?? null,
+      serviceType: typeMap.get(doc.service_type_id as number) ?? null,
+    });
+  }
+  return result;
 }
 
 function isWorkingDay(date: Date): boolean {
@@ -32,7 +139,128 @@ export async function listAppointments(userId: number) {
     .find({ user_id: userId })
     .sort({ scheduled_at: -1 })
     .toArray();
-  return items.map(serializeAppointment);
+  const extras = await loadAppointmentExtras(items);
+  return items.map((doc) => serializeAppointment(doc, extras.get(doc.id as number)));
+}
+
+export async function listAdminAppointments(query: {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  q?: string;
+}) {
+  const db = getDb();
+  const pagination = parsePagination(query);
+  const { skip, limit } = skipLimit(pagination);
+  const filter: Record<string, unknown> = {};
+  if (query.status) filter.status = query.status;
+
+  if (query.q) {
+    const regex = { $regex: query.q, $options: 'i' };
+    const [matchingUsers, matchingVehicles] = await Promise.all([
+      db
+        .collection(COLLECTIONS.users)
+        .find({
+          $or: [{ email: regex }, { first_name: regex }, { last_name: regex }],
+        })
+        .project({ id: 1 })
+        .toArray(),
+      db
+        .collection(COLLECTIONS.vehicles)
+        .find({
+          $or: [{ make: regex }, { model: regex }, { plate: regex }, { vin: regex }],
+        })
+        .project({ id: 1 })
+        .toArray(),
+    ]);
+    const searchOr: Record<string, unknown>[] = [{ notes: regex }];
+    const userIds = matchingUsers.map((u) => u.id as number);
+    const vehicleIds = matchingVehicles.map((v) => v.id as number);
+    if (userIds.length > 0) searchOr.push({ user_id: { $in: userIds } });
+    if (vehicleIds.length > 0) searchOr.push({ vehicle_id: { $in: vehicleIds } });
+    if (filter.status) {
+      const status = filter.status;
+      delete filter.status;
+      filter.$and = [{ status }, { $or: searchOr }];
+    } else {
+      filter.$or = searchOr;
+    }
+  }
+
+  const total = await db.collection(COLLECTIONS.appointments).countDocuments(filter);
+  const items = await db
+    .collection(COLLECTIONS.appointments)
+    .find(filter)
+    .sort({ scheduled_at: -1 })
+    .skip(skip)
+    .limit(limit)
+    .toArray();
+
+  const extras = await loadAppointmentExtras(items);
+  return {
+    items: items.map((doc) => serializeAppointment(doc, extras.get(doc.id as number))),
+    page: pagination.page,
+    pageSize: pagination.pageSize,
+    total,
+  };
+}
+
+export async function patchAppointmentStatus(
+  appointmentId: number,
+  status: AppointmentStatus,
+  actorUserId?: number,
+  options?: {
+    completionNote?: string;
+    partInspections?: VehiclePartInspectionInput[];
+  },
+) {
+  const db = getDb();
+  const existing = await db.collection(COLLECTIONS.appointments).findOne({ id: appointmentId });
+  if (!existing) {
+    throw new AppError(404, 'NOT_FOUND', 'Appointment not found');
+  }
+
+  const update: Record<string, unknown> = { status };
+  if (status === 'DONE') {
+    const note = options?.completionNote?.trim();
+    if (!note) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Completion note is required');
+    }
+    update.completion_note = note;
+    update.part_inspections = normalizePartInspections(options?.partInspections).map((p) => ({
+      part_id: p.partId,
+      note: p.note,
+      ...(p.condition ? { condition: p.condition } : {}),
+    }));
+  }
+
+  const result = await db.collection(COLLECTIONS.appointments).findOneAndUpdate(
+    { id: appointmentId },
+    { $set: update },
+    { returnDocument: 'after' },
+  );
+  if (!result) {
+    throw new AppError(404, 'NOT_FOUND', 'Appointment not found');
+  }
+
+  await writeAuditLog({
+    userId: actorUserId ?? null,
+    action: 'APPOINTMENT_STATUS_CHANGED',
+    entity: 'appointments',
+    entityId: String(appointmentId),
+    metadata: { status, from: existing.status },
+  });
+
+  if (status === 'DONE' && existing.status !== 'DONE') {
+    try {
+      await enqueueSendAppointmentReportEmail(appointmentId);
+    } catch (err) {
+      logger.error({ err, appointmentId }, 'Failed to enqueue appointment report email job');
+    }
+  }
+
+  const extras = await loadAppointmentExtras([result]);
+  return serializeAppointment(result, extras.get(appointmentId));
 }
 
 export async function createAppointment(
@@ -114,7 +342,8 @@ export async function createAppointment(
   };
 
   await db.collection(COLLECTIONS.appointments).insertOne(doc);
-  return serializeAppointment(doc);
+  const extras = await loadAppointmentExtras([doc]);
+  return serializeAppointment(doc, extras.get(id));
 }
 
 export async function cancelAppointment(userId: number, appointmentId: number) {
@@ -127,7 +356,8 @@ export async function cancelAppointment(userId: number, appointmentId: number) {
   if (!result) {
     throw new AppError(404, 'NOT_FOUND', 'Appointment not found or already cancelled');
   }
-  return serializeAppointment(result);
+  const extras = await loadAppointmentExtras([result]);
+  return serializeAppointment(result, extras.get(appointmentId));
 }
 
 export async function getAvailableSlots(

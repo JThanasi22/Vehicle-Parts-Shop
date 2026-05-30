@@ -18,6 +18,10 @@ export async function rateLimiter(
 
   const key = `rl:pubapi:${req.apiKey.id}`;
   const redis = getRedis();
+  if (!redis) {
+    next();
+    return;
+  }
   const now = Date.now() / 1000;
 
   const script = `

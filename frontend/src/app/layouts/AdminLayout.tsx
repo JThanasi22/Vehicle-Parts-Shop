@@ -6,21 +6,27 @@ import {
   LayoutDashboard,
   LogOut,
   type LucideIcon,
+  BadgePercent,
+  Boxes,
+  Calendar,
   Package,
   ShoppingBag,
   Truck,
   Users,
+  Warehouse,
   Wrench,
 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
-import { useAuthStore, useIsAdmin, useIsAuthenticated } from '@/features/auth/store';
+import { useAuthStore, useIsAuthenticated, useIsOperator, useStaffRole } from '@/features/auth/store';
+import type { Role } from '@/types/api';
 import { Button } from '@/components/ui/Button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export function AdminLayout() {
   const { t } = useI18n();
   const isAuth = useIsAuthenticated();
-  const isAdmin = useIsAdmin();
+  const staffRole = useStaffRole();
+  const isOperator = useIsOperator();
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
   const location = useLocation();
@@ -29,18 +35,24 @@ export function AdminLayout() {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
-  if (!isAdmin) {
+  if (!staffRole) {
     return <Navigate to="/" replace />;
   }
 
-  const navItems: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
-    { to: '/admin', label: t('admin.dashboard'), icon: LayoutDashboard, end: true },
-    { to: '/admin/orders', label: t('admin.orders'), icon: ShoppingBag },
-    { to: '/admin/users', label: t('admin.users'), icon: Users },
-    { to: '/admin/parts', label: t('admin.parts'), icon: Package },
-    { to: '/admin/zones', label: t('admin.zones'), icon: Truck },
-    { to: '/admin/api-keys', label: t('admin.apiKeys'), icon: KeyRound },
+  const allNav: { to: string; label: string; icon: LucideIcon; end?: boolean; roles: Role[] }[] = [
+    { to: '/admin', label: t('admin.dashboard'), icon: LayoutDashboard, end: true, roles: ['ADMIN', 'OPERATOR'] },
+    { to: '/admin/orders', label: t('admin.orders'), icon: ShoppingBag, roles: ['ADMIN', 'OPERATOR', 'SERVICE'] },
+    { to: '/admin/appointments', label: t('admin.appointments'), icon: Calendar, roles: ['ADMIN', 'OPERATOR', 'SERVICE'] },
+    { to: '/admin/users', label: t('admin.users'), icon: Users, roles: ['ADMIN'] },
+    { to: '/admin/parts', label: t('admin.parts'), icon: Package, roles: ['ADMIN', 'OPERATOR'] },
+    { to: '/admin/warehouses', label: t('admin.warehouses'), icon: Warehouse, roles: ['ADMIN'] },
+    { to: '/admin/inventory', label: t('admin.inventory'), icon: Boxes, roles: ['ADMIN', 'OPERATOR'] },
+    { to: '/admin/zones', label: t('admin.zones'), icon: Truck, roles: ['ADMIN', 'OPERATOR'] },
+    { to: '/admin/discount-tiers', label: t('admin.discountTiers'), icon: BadgePercent, roles: ['ADMIN'] },
+    { to: '/admin/api-keys', label: t('admin.apiKeys'), icon: KeyRound, roles: ['ADMIN'] },
   ];
+
+  const navItems = allNav.filter((item) => item.roles.includes(staffRole));
 
   return (
     <div className="flex min-h-screen bg-page">
@@ -74,14 +86,16 @@ export function AdminLayout() {
           ))}
         </nav>
         <div className="space-y-2 border-t border-line p-4">
-          <div className="flex items-center justify-between">
-            <Link to="/" className="inline-flex items-center gap-1 text-sm text-muted hover:text-brand-600">
-              <ArrowLeft className="h-4 w-4" />
-              {t('nav.home')}
-            </Link>
+          <div className={`flex items-center ${isOperator ? 'justify-end' : 'justify-between'}`}>
+            {!isOperator && (
+              <Link to="/" className="inline-flex items-center gap-1 text-sm text-muted hover:text-brand-600">
+                <ArrowLeft className="h-4 w-4" />
+                {t('nav.home')}
+              </Link>
+            )}
             <ThemeToggle />
           </div>
-          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => { logout(); navigate('/'); }}>
+          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => { logout(); navigate('/login'); }}>
             <LogOut className="h-4 w-4" />
             {t('nav.logout')}
           </Button>

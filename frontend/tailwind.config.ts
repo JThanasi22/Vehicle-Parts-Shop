@@ -39,9 +39,31 @@ export default {
           '0%': { opacity: '0', transform: 'translateY(4px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        'pulse-critical': {
+          '0%, 100%': {
+            backgroundColor: 'rgb(239 68 68 / 0.05)',
+            borderColor: 'rgb(239 68 68 / 0.4)',
+            boxShadow: '0 0 0 0 rgb(239 68 68 / 0)',
+          },
+          '50%': {
+            backgroundColor: 'rgb(239 68 68 / 0.16)',
+            borderColor: 'rgb(239 68 68 / 1)',
+            boxShadow: '0 0 0 4px rgb(239 68 68 / 0.18)',
+          },
+        },
+        'highlight-success': {
+          '0%, 100%': {
+            boxShadow: '0 0 0 0 rgb(34 197 94 / 0.35)',
+          },
+          '50%': {
+            boxShadow: '0 0 0 10px rgb(34 197 94 / 0)',
+          },
+        },
       },
       animation: {
         'fade-in': 'fade-in 0.15s ease-out',
+        'pulse-critical': 'pulse-critical 1.6s ease-in-out infinite',
+        'highlight-success': 'highlight-success 1.1s ease-in-out 3',
       },
     },
   },
