@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: autoservice
+  namespace: autoservice
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - autoservice.al
+        - api.autoservice.al
+      secretName: autoservice-tls
+  rules:
+    - host: autoservice.al
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: autoservice-frontend
+                port:
+                  number: 80
+    - host: api.autoservice.al
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: autoservice-backend
+                port:
+                  number: 3000

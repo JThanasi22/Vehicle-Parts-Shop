@@ -1,0 +1,301 @@
+openapi: 3.0.3
+info:
+  title: AutoService Public B2B API
+  version: 1.0.0
+  description: Partner REST API for parts pricing and shipping quotes. Requires X-API-Key except on /health.
+servers:
+  - url: http://localhost:3000/public/v1
+    description: Local development
+  - url: https://api.autoservice.al/public/v1
+    description: Production
+tags:
+  - name: Health
+  - name: Parts
+  - name: Shipping
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /parts:
+    get:
+      tags: [Parts]
+      summary: List parts
+      parameters:
+        - name: categorySlug
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated part list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /parts/{sku}/price:
+    get:
+      tags: [Parts]
+      summary: Get part price for quantity
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+            example: BRK-0123
+        - name: qty
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+      responses:
+        '200':
+          description: Price quote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartPriceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /shipping/quote:
+    post:
+      tags: [Shipping]
+      summary: Shipping quote for destination and SKUs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShippingQuoteRequest'
+      responses:
+        '200':
+          description: Shipping options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShippingQuoteResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    PartListItem:
+      type: object
+      required: [sku, name, basePrice, currency, inStock]
+      properties:
+        sku:
+          type: string
+        name:
+          type: string
+        basePrice:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: EUR
+        inStock:
+          type: boolean
+    PartListResponse:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartListItem'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+    PartPriceResponse:
+      type: object
+      required: [sku, name, currency, qty, unit_price, subtotal, in_stock, estimated_dispatch]
+      properties:
+        sku:
+          type: string
+          example: BRK-0123
+        name:
+          type: string
+          example: Disqe frenash të përparme — Bosch
+        currency:
+          type: string
+          example: EUR
+        qty:
+          type: integer
+          example: 2
+        unit_price:
+          type: number
+          format: double
+          example: 42.50
+        subtotal:
+          type: number
+          format: double
+          example: 85.00
+        in_stock:
+          type: boolean
+        estimated_dispatch:
+          type: string
+          example: 1-2 ditë pune
+    ShippingQuoteRequest:
+      type: object
+      required: [destination, items]
+      properties:
+        destination:
+          type: object
+          required: [city, postal_code, latitude, longitude]
+          properties:
+            city:
+              type: string
+              example: Durrës
+            postal_code:
+              type: string
+              example: '2001'
+            latitude:
+              type: number
+              format: double
+              example: 41.3231
+            longitude:
+              type: number
+              format: double
+              example: 19.4408
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [sku, qty]
+            properties:
+              sku:
+                type: string
+              qty:
+                type: integer
+                minimum: 1
+    CarrierOption:
+      type: object
+      required: [carrier, cost, eta_days]
+      properties:
+        carrier:
+          type: string
+        cost:
+          type: number
+          format: double
+        eta_days:
+          type: string
+    ShippingQuoteResponse:
+      type: object
+      required: [warehouse, distance_km, zone, carrier_options, recommended]
+      properties:
+        warehouse:
+          type: string
+          example: WH-TIRANE-01
+        distance_km:
+          type: number
+          format: double
+          example: 38.4
+        zone:
+          type: string
+          example: Periferi e qarkut
+        carrier_options:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierOption'
+        recommended:
+          type: object
+          required: [carrier, cost]
+          properties:
+            carrier:
+              type: string
+            cost:
+              type: number
+              format: double
+    ErrorResponse:
+      type: object
+      required: [error, message, details]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items: {}
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unprocessable:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+security:
+  - ApiKeyAuth: []

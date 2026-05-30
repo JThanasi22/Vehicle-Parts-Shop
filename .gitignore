@@ -18,3 +18,4 @@ test-results/
 backend/coverage/
 frontend/dist/
 infra/mongodb/data/
+backend/storage/
