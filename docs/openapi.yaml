@@ -3,11 +3,7 @@ info:
   title: AutoService Public B2B API
   version: 1.0.0
   description: Partner REST API for parts pricing and shipping quotes. Requires X-API-Key except on /health.
-servers:
-  - url: http://localhost:3000/public/v1
-    description: Local development
-  - url: https://api.autoservice.al/public/v1
-    description: Production
+servers: []
 tags:
   - name: Health
   - name: Parts
