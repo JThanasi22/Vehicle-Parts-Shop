@@ -44,16 +44,20 @@ export async function rateLimiter(
     return {1, 0}
   `;
 
-  const result = (await redis.eval(script, 1, key, now, REFILL_PER_SEC, CAPACITY)) as [
-    number,
-    number,
-  ];
+  try {
+    const result = (await redis.eval(script, 1, key, now, REFILL_PER_SEC, CAPACITY)) as [
+      number,
+      number,
+    ];
 
-  if (result[0] === 0) {
-    res.setHeader('Retry-After', String(result[1]));
-    next(new AppError(429, 'RATE_LIMITED', 'Rate limit exceeded'));
-    return;
+    if (result[0] === 0) {
+      res.setHeader('Retry-After', String(result[1]));
+      next(new AppError(429, 'RATE_LIMITED', 'Rate limit exceeded'));
+      return;
+    }
+
+    next();
+  } catch {
+    next();
   }
-
-  next();
 }

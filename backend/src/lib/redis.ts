@@ -62,7 +62,11 @@ export function getRedis(): Redis | null {
     });
   }
 
-  return redisDisabled ? null : redis;
+  if (redisDisabled || !redis || redis.status !== 'ready') {
+    return null;
+  }
+
+  return redis;
 }
 
 export async function disconnectRedis(): Promise<void> {
