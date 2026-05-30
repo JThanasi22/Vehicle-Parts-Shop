@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { parse as parseYaml } from 'yaml';
-import { env } from '../config/env.js';
 
 export function loadOpenApiSpec(): Record<string, unknown> {
   const candidates = [
@@ -14,7 +13,6 @@ export function loadOpenApiSpec(): Record<string, unknown> {
   }
   const raw = readFileSync(specPath, 'utf8');
   const spec = parseYaml(raw) as Record<string, unknown>;
-  const apiOrigin = env.VITE_API_URL.replace(/\/$/, '');
-  spec.servers = [{ url: `${apiOrigin}/public/v1`, description: 'API base (VITE_API_URL)' }];
+  spec.servers = [{ url: '/public/v1', description: 'Same host as this docs page' }];
   return spec;
 }

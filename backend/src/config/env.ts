@@ -34,7 +34,6 @@ const envSchema = z.object({
   SMTP_FROM: z.string().email(),
   PUBLIC_API_RATE_LIMIT_PER_MIN: z.coerce.number().default(60),
   APP_PUBLIC_URL: z.string().url().default('http://localhost:5174'),
-  VITE_API_URL: z.string().url().default('http://localhost:3000'),
 });
 
 export type Env = z.infer<typeof envSchema>;
