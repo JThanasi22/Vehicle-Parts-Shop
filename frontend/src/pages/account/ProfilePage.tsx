@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
-import { BadgePercent, Mail, Phone, User as UserIcon, Wallet } from 'lucide-react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { BadgePercent, Database, Mail, Phone, User as UserIcon, Wallet } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
-import { useAuthStore } from '@/features/auth/store';
+import { useAuthStore, useIsAdmin } from '@/features/auth/store';
 import { api } from '@/lib/api';
 import { formatCurrency, fullName } from '@/lib/format';
 import type { Profile } from '@/types/api';
@@ -10,10 +10,24 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Avatar } from '@/components/ui/Avatar';
 import { RoleBadge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 
 export function ProfilePage() {
   const { t } = useI18n();
   const user = useAuthStore((s) => s.user);
+  const isAdmin = useIsAdmin();
+
+  const redisCheck = useMutation({
+    mutationFn: async () => {
+      const res = await api.get<{
+        configured: boolean;
+        ok: boolean;
+        latencyMs?: number;
+        message: string;
+      }>('/admin/system/redis');
+      return res.data;
+    },
+  });
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['me'],
@@ -95,6 +109,40 @@ export function ProfilePage() {
           ))}
         </dl>
       </Card>
+
+      {isAdmin ? (
+        <Card title={t('admin.redisCheckTitle')}>
+          <p className="mb-4 text-sm text-muted">{t('admin.redisCheckHint')}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              onClick={() => redisCheck.mutate()}
+              loading={redisCheck.isPending}
+            >
+              <Database className="h-4 w-4" />
+              {redisCheck.isPending ? t('admin.redisChecking') : t('admin.redisCheckButton')}
+            </Button>
+            {redisCheck.data ? (
+              <p
+                className={`text-sm font-medium ${
+                  redisCheck.data.ok ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {redisCheck.data.ok
+                  ? `${t('admin.redisCheckOk')}${redisCheck.data.latencyMs != null ? ` (${redisCheck.data.latencyMs}ms)` : ''}`
+                  : redisCheck.data.configured
+                    ? `${t('admin.redisCheckFailed')}: ${redisCheck.data.message}`
+                    : t('admin.redisNotConfigured')}
+              </p>
+            ) : null}
+            {redisCheck.isError ? (
+              <p className="text-sm font-medium text-red-600 dark:text-red-400">
+                {t('admin.redisCheckFailed')}
+              </p>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

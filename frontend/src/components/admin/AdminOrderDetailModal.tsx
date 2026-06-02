@@ -51,7 +51,7 @@ export function AdminOrderDetailModal({
     mutationFn: async () => {
       const res = await api.post<{
         ok: boolean;
-        invoice: { number: string; pdfUrl: string; emailSent: boolean };
+        invoice: { number: string; pdfUrl: string; emailQueued: boolean };
       }>(`/admin/orders/${orderId}/invoice`, {}, { params: { force: 'true' } });
       return res.data;
     },
@@ -59,7 +59,7 @@ export function AdminOrderDetailModal({
       void queryClient.invalidateQueries({ queryKey: ['admin-order', orderId] });
       setFeedback({
         type: 'success',
-        message: data.invoice.emailSent
+        message: data.invoice.emailQueued
           ? t('admin.invoiceRegeneratedWithEmail')
           : t('admin.invoiceRegeneratedNoEmail'),
       });

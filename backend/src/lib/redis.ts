@@ -76,3 +76,52 @@ export async function disconnectRedis(): Promise<void> {
   }
   redisDisabled = false;
 }
+
+export type RedisHealthResult = {
+  configured: boolean;
+  ok: boolean;
+  latencyMs?: number;
+  message: string;
+};
+
+export async function checkRedisHealth(): Promise<RedisHealthResult> {
+  if (!isRedisEnabled()) {
+    return {
+      configured: false,
+      ok: false,
+      message: 'REDIS_URL is not set',
+    };
+  }
+
+  let client: Redis | null = null;
+  try {
+    client = createRedisClient();
+    const start = Date.now();
+    const pong = await client.ping();
+    const latencyMs = Date.now() - start;
+    if (pong !== 'PONG') {
+      return {
+        configured: true,
+        ok: false,
+        message: `Unexpected ping response: ${pong}`,
+      };
+    }
+    return {
+      configured: true,
+      ok: true,
+      latencyMs,
+      message: 'Redis is reachable',
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Redis connection failed';
+    return {
+      configured: true,
+      ok: false,
+      message,
+    };
+  } finally {
+    if (client) {
+      await client.quit().catch(() => undefined);
+    }
+  }
+}

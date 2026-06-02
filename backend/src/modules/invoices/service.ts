@@ -1,3 +1,4 @@
+import { MongoServerError } from 'mongodb';
 import { COLLECTIONS, getDb } from '../../db/client.js';
 import { logger } from '../../config/logger.js';
 import { isRedisEnabled } from '../../lib/redis.js';
@@ -34,6 +35,72 @@ function customerDisplayName(
   const last = (user?.last_name as string | null)?.trim();
   const full = [first, last].filter(Boolean).join(' ');
   return full || email;
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return err instanceof MongoServerError && err.code === 11000;
+}
+
+async function deliverInvoiceEmail(orderId: number): Promise<boolean> {
+  if (isRedisEnabled()) {
+    try {
+      const { enqueueSendInvoiceEmail } = await import('../../jobs/sendInvoiceEmail.js');
+      await enqueueSendInvoiceEmail(orderId);
+      return true;
+    } catch (err) {
+      logger.error({ err, orderId }, 'Failed to queue invoice email');
+      return false;
+    }
+  }
+  try {
+    await sendInvoiceEmailForOrder(orderId);
+    return true;
+  } catch (err) {
+    logger.error({ err, orderId }, 'Failed to send invoice email');
+    return false;
+  }
+}
+
+export async function sendInvoiceEmailForOrder(orderId: number): Promise<void> {
+  const db = getDb();
+  const invoice = await db.collection(COLLECTIONS.invoices).findOne({ order_id: orderId });
+  if (!invoice) {
+    throw new Error(`Invoice for order ${orderId} not found`);
+  }
+
+  const order = await db.collection(COLLECTIONS.orders).findOne({ id: orderId });
+  if (!order) {
+    throw new Error(`Order ${orderId} not found`);
+  }
+
+  const user = await db.collection(COLLECTIONS.users).findOne({ id: order.user_id });
+  if (!user?.email) {
+    return;
+  }
+
+  const invoiceNumber = invoice.number as string;
+  const reference = String(order.reference);
+  const downloadUrl = await presignedInvoiceDownloadUrl(invoice, 'email');
+  const { html, text } = buildBrandedEmail({
+    subject: `Fatura ${invoiceNumber} — AutoService`,
+    previewText: `Fatura juaj për porosinë ${reference} është gati`,
+    title: 'Fatura juaj është gati',
+    paragraphs: [
+      `Fatura nr. ${invoiceNumber} për porosinë ${reference} është gjeneruar.`,
+      'Mund ta shkarkoni dokumentin PDF duke klikuar butonin më poshtë.',
+    ],
+    cta: {
+      label: 'Shkarko faturën (PDF)',
+      href: downloadUrl,
+    },
+    footnote: 'Ruajeni këtë faturë për regjistrat tuaj.',
+  });
+  await sendMail({
+    to: user.email as string,
+    subject: `Fatura ${invoiceNumber} — AutoService`,
+    text,
+    html,
+  });
 }
 
 export async function generateAndStoreInvoice(orderId: number): Promise<Record<string, unknown>> {
@@ -120,31 +187,16 @@ export async function generateAndStoreInvoice(orderId: number): Promise<Record<s
     total_cents: order.total_cents,
   };
 
-  await db.collection(COLLECTIONS.invoices).insertOne(invoiceDoc);
-
-  if (user?.email) {
-    const reference = String(order.reference);
-    const downloadUrl = await presignedInvoiceDownloadUrl(invoiceDoc, 'email');
-    const { html, text } = buildBrandedEmail({
-      subject: `Fatura ${invoiceNumber} — AutoService`,
-      previewText: `Fatura juaj për porosinë ${reference} është gati`,
-      title: 'Fatura juaj është gati',
-      paragraphs: [
-        `Fatura nr. ${invoiceNumber} për porosinë ${reference} është gjeneruar.`,
-        'Mund ta shkarkoni dokumentin PDF duke klikuar butonin më poshtë.',
-      ],
-      cta: {
-        label: 'Shkarko faturën (PDF)',
-        href: downloadUrl,
-      },
-      footnote: 'Ruajeni këtë faturë për regjistrat tuaj.',
-    });
-    await sendMail({
-      to: user.email as string,
-      subject: `Fatura ${invoiceNumber} — AutoService`,
-      text,
-      html,
-    });
+  try {
+    await db.collection(COLLECTIONS.invoices).insertOne(invoiceDoc);
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      const raced = await db.collection(COLLECTIONS.invoices).findOne({ order_id: orderId });
+      if (raced) {
+        return raced;
+      }
+    }
+    throw err;
   }
 
   return invoiceDoc;
@@ -153,7 +205,7 @@ export async function generateAndStoreInvoice(orderId: number): Promise<Record<s
 export async function regenerateInvoice(orderId: number): Promise<{
   number: string;
   pdfUrl: string;
-  emailSent: boolean;
+  emailQueued: boolean;
 }> {
   const db = getDb();
   const order = await db.collection(COLLECTIONS.orders).findOne({ id: orderId });
@@ -167,11 +219,12 @@ export async function regenerateInvoice(orderId: number): Promise<{
   await db.collection(COLLECTIONS.invoices).deleteOne({ order_id: orderId });
   const user = await db.collection(COLLECTIONS.users).findOne({ id: order.user_id });
   const doc = await generateAndStoreInvoice(orderId);
+  const emailQueued = user?.email ? await deliverInvoiceEmail(orderId) : false;
 
   return {
     number: doc.number as string,
     pdfUrl: await presignedInvoiceDownloadUrl(doc, 'api'),
-    emailSent: Boolean(user?.email),
+    emailQueued,
   };
 }
 
@@ -189,6 +242,7 @@ export async function ensureInvoiceForPaidOrder(orderId: number): Promise<void> 
 
   try {
     await generateAndStoreInvoice(orderId);
+    await deliverInvoiceEmail(orderId);
   } catch (err) {
     logger.error({ err, orderId }, 'Failed to generate invoice synchronously');
     if (isRedisEnabled()) {

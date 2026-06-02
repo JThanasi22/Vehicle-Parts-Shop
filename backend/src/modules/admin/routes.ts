@@ -483,3 +483,13 @@ adminRouter.delete(
     res.status(204).send();
   }),
 );
+
+adminRouter.get(
+  '/system/redis',
+  adminOnly,
+  asyncHandler(async (_req, res) => {
+    const { checkRedisHealth } = await import('../../lib/redis.js');
+    const result = await checkRedisHealth();
+    res.json(result);
+  }),
+);
