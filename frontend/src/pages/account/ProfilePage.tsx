@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { BadgePercent, Database, Mail, Phone, User as UserIcon, Wallet } from 'lucide-react';
+import { BadgePercent, Database, Mail, Phone, Send, User as UserIcon, Wallet } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
 import { useAuthStore, useIsAdmin } from '@/features/auth/store';
 import { api } from '@/lib/api';
@@ -12,6 +12,62 @@ import { Avatar } from '@/components/ui/Avatar';
 import { RoleBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 
+type SystemHealthResult = {
+  configured: boolean;
+  ok: boolean;
+  latencyMs?: number;
+  message: string;
+};
+
+function SystemCheckRow({
+  icon: Icon,
+  label,
+  checkingLabel,
+  okLabel,
+  failedLabel,
+  notConfiguredLabel,
+  pending,
+  result,
+  errored,
+  onCheck,
+}: {
+  icon: typeof Database;
+  label: string;
+  checkingLabel: string;
+  okLabel: string;
+  failedLabel: string;
+  notConfiguredLabel: string;
+  pending: boolean;
+  result?: SystemHealthResult;
+  errored: boolean;
+  onCheck: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
+      <Button variant="secondary" onClick={onCheck} loading={pending}>
+        <Icon className="h-4 w-4" />
+        {pending ? checkingLabel : label}
+      </Button>
+      {result ? (
+        <p
+          className={`text-sm font-medium ${
+            result.ok ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+          }`}
+        >
+          {result.ok
+            ? `${okLabel}${result.latencyMs != null ? ` (${result.latencyMs}ms)` : ''}${result.message ? ` — ${result.message}` : ''}`
+            : result.configured
+              ? `${failedLabel}: ${result.message}`
+              : notConfiguredLabel}
+        </p>
+      ) : null}
+      {errored ? (
+        <p className="text-sm font-medium text-red-600 dark:text-red-400">{failedLabel}</p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProfilePage() {
   const { t } = useI18n();
   const user = useAuthStore((s) => s.user);
@@ -19,12 +75,14 @@ export function ProfilePage() {
 
   const redisCheck = useMutation({
     mutationFn: async () => {
-      const res = await api.get<{
-        configured: boolean;
-        ok: boolean;
-        latencyMs?: number;
-        message: string;
-      }>('/admin/system/redis');
+      const res = await api.get<SystemHealthResult>('/admin/system/redis');
+      return res.data;
+    },
+  });
+
+  const smtpCheck = useMutation({
+    mutationFn: async () => {
+      const res = await api.get<SystemHealthResult>('/admin/system/smtp');
       return res.data;
     },
   });
@@ -111,35 +169,33 @@ export function ProfilePage() {
       </Card>
 
       {isAdmin ? (
-        <Card title={t('admin.redisCheckTitle')}>
-          <p className="mb-4 text-sm text-muted">{t('admin.redisCheckHint')}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="secondary"
-              onClick={() => redisCheck.mutate()}
-              loading={redisCheck.isPending}
-            >
-              <Database className="h-4 w-4" />
-              {redisCheck.isPending ? t('admin.redisChecking') : t('admin.redisCheckButton')}
-            </Button>
-            {redisCheck.data ? (
-              <p
-                className={`text-sm font-medium ${
-                  redisCheck.data.ok ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
-                }`}
-              >
-                {redisCheck.data.ok
-                  ? `${t('admin.redisCheckOk')}${redisCheck.data.latencyMs != null ? ` (${redisCheck.data.latencyMs}ms)` : ''}`
-                  : redisCheck.data.configured
-                    ? `${t('admin.redisCheckFailed')}: ${redisCheck.data.message}`
-                    : t('admin.redisNotConfigured')}
-              </p>
-            ) : null}
-            {redisCheck.isError ? (
-              <p className="text-sm font-medium text-red-600 dark:text-red-400">
-                {t('admin.redisCheckFailed')}
-              </p>
-            ) : null}
+        <Card title={t('admin.systemChecksTitle')}>
+          <p className="mb-4 text-sm text-muted">{t('admin.systemChecksHint')}</p>
+          <div className="space-y-4">
+            <SystemCheckRow
+              icon={Database}
+              label={t('admin.redisCheckButton')}
+              checkingLabel={t('admin.redisChecking')}
+              okLabel={t('admin.redisCheckOk')}
+              failedLabel={t('admin.redisCheckFailed')}
+              notConfiguredLabel={t('admin.redisNotConfigured')}
+              pending={redisCheck.isPending}
+              result={redisCheck.data}
+              errored={redisCheck.isError}
+              onCheck={() => redisCheck.mutate()}
+            />
+            <SystemCheckRow
+              icon={Send}
+              label={t('admin.smtpCheckButton')}
+              checkingLabel={t('admin.smtpChecking')}
+              okLabel={t('admin.smtpCheckOk')}
+              failedLabel={t('admin.smtpCheckFailed')}
+              notConfiguredLabel={t('admin.smtpNotConfigured')}
+              pending={smtpCheck.isPending}
+              result={smtpCheck.data}
+              errored={smtpCheck.isError}
+              onCheck={() => smtpCheck.mutate()}
+            />
           </div>
         </Card>
       ) : null}

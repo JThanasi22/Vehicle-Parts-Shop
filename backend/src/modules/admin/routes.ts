@@ -493,3 +493,13 @@ adminRouter.get(
     res.json(result);
   }),
 );
+
+adminRouter.get(
+  '/system/smtp',
+  adminOnly,
+  asyncHandler(async (_req, res) => {
+    const { checkSmtpHealth } = await import('../../lib/mailer.js');
+    const result = await checkSmtpHealth();
+    res.json(result);
+  }),
+);
