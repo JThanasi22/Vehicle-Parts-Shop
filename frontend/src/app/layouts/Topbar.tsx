@@ -15,7 +15,6 @@ import {
   ShoppingCart,
   User,
   UserPlus,
-  Wrench,
   X,
 } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
@@ -81,9 +80,7 @@ export function Topbar() {
     <header className="sticky top-0 z-40 border-b border-line bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <Link to="/" className="flex items-center gap-2 text-lg font-bold text-fg">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-soft">
-            <Wrench className="h-5 w-5" />
-          </span>
+          <img src="/logo.svg" alt={t('appName')} className="h-9 w-9 rounded-xl object-contain" />
           {t('appName')}
         </Link>
 
