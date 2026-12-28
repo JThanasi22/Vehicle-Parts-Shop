@@ -78,9 +78,10 @@ jobs:
       - name: Init MongoDB replica set
         run: |
           for i in $(seq 1 30); do
-            mongosh --quiet mongodb://localhost:27017 --eval "try { rs.status() } catch(e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}) }" && break
+            docker exec "${{ job.services.mongodb.id }}" mongosh --quiet --eval "try { rs.status() } catch(e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}) }" && break
             sleep 2
           done
+          docker exec "${{ job.services.mongodb.id }}" mongosh --quiet --eval "quit(rs.status().ok ? 0 : 1)"
       - run: npm test -- --runInBand
 
   lint-frontend:
@@ -209,9 +210,10 @@ jobs:
       - name: Init MongoDB replica set
         run: |
           for i in $(seq 1 30); do
-            mongosh --quiet mongodb://localhost:27017 --eval "try { rs.status() } catch(e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}) }" && break
+            docker exec "${{ job.services.mongodb.id }}" mongosh --quiet --eval "try { rs.status() } catch(e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}) }" && break
             sleep 2
           done
+          docker exec "${{ job.services.mongodb.id }}" mongosh --quiet --eval "quit(rs.status().ok ? 0 : 1)"
       - name: Install backend
         working-directory: backend
         run: npm ci
