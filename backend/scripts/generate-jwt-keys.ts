@@ -30,9 +30,6 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
 
-updateEnvFile(exampleEnv, privateKey, publicKey);
-if (!existsSync(rootEnv)) {
-  updateEnvFile(rootEnv, privateKey, publicKey);
-}
+updateEnvFile(rootEnv, privateKey, publicKey);
 
-console.log('JWT keys generated and written to .env.example');
+console.log('JWT keys generated and written to .env');

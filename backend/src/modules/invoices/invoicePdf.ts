@@ -1,5 +1,4 @@
 import PDFDocument from 'pdfkit';
-import { env } from '../../config/env.js';
 
 const BRAND = '#1e3a5f';
 const ACCENT = '#0d9488';

@@ -171,7 +171,41 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Prepare environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/jwt_private.pem"
+          openssl pkey -in "$RUNNER_TEMP/jwt_private.pem" -pubout -out "$RUNNER_TEMP/jwt_public.pem"
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          def pem_to_env(path: str) -> str:
+              pem = Path(path).read_text()
+              if not pem.endswith("\n"):
+                  pem += "\n"
+              return pem.replace("\n", "\\n")
+
+          env_path = Path(".env")
+          text = env_path.read_text()
+          runner_temp = os.environ["RUNNER_TEMP"]
+          replacements = {
+              "JWT_PRIVATE_KEY_PEM": pem_to_env(f"{runner_temp}/jwt_private.pem"),
+              "JWT_PUBLIC_KEY_PEM": pem_to_env(f"{runner_temp}/jwt_public.pem"),
+          }
+          for key, value in replacements.items():
+              text, count = re.subn(
+                  rf"^{key}=.*$",
+                  lambda _match, key=key, value=value: f"{key}={value}",
+                  text,
+                  count=1,
+                  flags=re.M,
+              )
+              if count != 1:
+                  raise SystemExit(f"failed to set {key}")
+          env_path.write_text(text)
+          PY
+          rm -f "$RUNNER_TEMP/jwt_private.pem" "$RUNNER_TEMP/jwt_public.pem"
       - name: Init MongoDB replica set
         run: |
           for i in $(seq 1 30); do

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Calendar, Car, GripVertical, MapPin, MoreHorizontal, User, Wrench } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
 import { formatAppointmentStatus, formatDateTime } from '@/lib/format';
@@ -199,14 +199,14 @@ export function AppointmentKanbanBoard({
     setDropTarget(null);
   };
 
-  const handleDragOver = (e: React.DragEvent, columnStatus: ActiveAppointmentKanbanStatus) => {
+  const handleDragOver = (e: DragEvent, columnStatus: ActiveAppointmentKanbanStatus) => {
     if (!dragging) return;
     if (!canTransitionAppointmentStatus(dragging.fromStatus, columnStatus)) return;
     e.preventDefault();
     setDropTarget(columnStatus);
   };
 
-  const handleDrop = (e: React.DragEvent, columnStatus: ActiveAppointmentKanbanStatus) => {
+  const handleDrop = (e: DragEvent, columnStatus: ActiveAppointmentKanbanStatus) => {
     e.preventDefault();
     if (!dragging) return;
     if (!canTransitionAppointmentStatus(dragging.fromStatus, columnStatus)) return;
