@@ -20,7 +20,6 @@ import {
 import { useI18n } from '@/features/i18n';
 import { useAuthStore, useIsAdmin, useIsAuthenticated } from '@/features/auth/store';
 import { useCartStore } from '@/features/cart/store';
-import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
@@ -137,17 +136,19 @@ export function Topbar() {
             </div>
           ) : (
             <div className="hidden items-center gap-2 md:flex">
-              <Link to="/login">
-                <Button variant="ghost" size="sm">
-                  <LogIn className="h-4 w-4" />
-                  {t('nav.login')}
-                </Button>
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-page hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+              >
+                <LogIn className="h-4 w-4" />
+                {t('nav.login')}
               </Link>
-              <Link to="/register">
-                <Button size="sm">
-                  <UserPlus className="h-4 w-4" />
-                  {t('nav.register')}
-                </Button>
+              <Link
+                to="/register"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white shadow-soft transition-colors hover:bg-brand-700 active:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+              >
+                <UserPlus className="h-4 w-4" />
+                {t('nav.register')}
               </Link>
             </div>
           )}
