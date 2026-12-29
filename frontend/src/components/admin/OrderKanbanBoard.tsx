@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Calendar, GripVertical, MoreHorizontal, User } from 'lucide-react';
 import { useI18n } from '@/features/i18n';
 import { formatCurrency, formatDate, formatOrderStatus } from '@/lib/format';
@@ -176,14 +176,14 @@ export function OrderKanbanBoard({
     setDropTarget(null);
   };
 
-  const handleDragOver = (e: React.DragEvent, columnStatus: ActiveKanbanStatus) => {
+  const handleDragOver = (e: DragEvent, columnStatus: ActiveKanbanStatus) => {
     if (!dragging) return;
     if (!canTransitionOrderStatus(dragging.fromStatus, columnStatus)) return;
     e.preventDefault();
     setDropTarget(columnStatus);
   };
 
-  const handleDrop = (e: React.DragEvent, columnStatus: ActiveKanbanStatus) => {
+  const handleDrop = (e: DragEvent, columnStatus: ActiveKanbanStatus) => {
     e.preventDefault();
     if (!dragging) return;
     if (!canTransitionOrderStatus(dragging.fromStatus, columnStatus)) return;

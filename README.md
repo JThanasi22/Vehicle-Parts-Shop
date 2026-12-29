@@ -133,7 +133,7 @@ npm install
 npm run generate:jwt-keys
 ```
 
-That script writes `JWT_PRIVATE_KEY_PEM` and `JWT_PUBLIC_KEY_PEM`. Point MongoDB at a replica set. If MongoDB is already running locally without a replica set, start `mongod` with `--replSet rs0`, then initialize it:
+That script writes `JWT_PRIVATE_KEY_PEM` and `JWT_PUBLIC_KEY_PEM` to `.env`. Point MongoDB at a replica set. If MongoDB is already running locally without a replica set, start `mongod` with `--replSet rs0`, then initialize it:
 
 ```bash
 cd backend
@@ -219,6 +219,10 @@ infra/k8s/               Kubernetes manifests
 infra/helm/autoservice/  Helm chart
 .github/workflows/       CI and build workflows
 ```
+
+## Security
+
+Generate a unique JWT RSA key pair for each environment. Never commit private keys, public keys, or `.env` files.
 
 ## Further documentation
 
